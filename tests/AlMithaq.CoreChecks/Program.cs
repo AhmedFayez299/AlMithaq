@@ -263,4 +263,17 @@ Check(!new ReminderPermissionState(true, true, true, true).NeedsAttention, "Full
 Check(!new ReminderPermissionState(false, false, false, false).NeedsAttention, "A user without saved reminder choices has no restoration-specific warning");
 
 Check(!new ReminderPermissionState(false, false, false, false).Ready, "Home setup stays incomplete until both notification and exact-alarm permissions are allowed");
+var reviewFocus = new SelfReviewFocusPolicy();
+reviewFocus.Begin(false);
+Check(reviewFocus.Apply(-3)==SelfReviewFocusAction.Duck && !reviewFocus.Paused && reviewFocus.Volume==.25f, "Notification ducking keeps self-review playback active at reduced volume");
+Check(reviewFocus.Apply(1)==SelfReviewFocusAction.RestoreVolume && reviewFocus.Volume==1, "Notification end restores normal playback volume without restarting the clip");
+Check(reviewFocus.Apply(-2)==SelfReviewFocusAction.Pause && reviewFocus.Paused, "Transient interruption pauses self-review without ending its session");
+Check(reviewFocus.Apply(1)==SelfReviewFocusAction.Resume && !reviewFocus.Paused, "Focus gain resumes the same paused clip");
+reviewFocus.Apply(-2);reviewFocus.Reset();
+Check(reviewFocus.Apply(1)==SelfReviewFocusAction.None, "Explicit stop during interruption prevents later automatic resume");
+reviewFocus.Begin(false);reviewFocus.Apply(-2);reviewFocus.Apply(-3);
+Check(reviewFocus.Paused && reviewFocus.Apply(1)==SelfReviewFocusAction.Resume, "Ducking during an interruption cannot resume early");
+Check(reviewFocus.Apply(-1)==SelfReviewFocusAction.Stop && reviewFocus.Apply(1)==SelfReviewFocusAction.None, "Permanent focus loss ends playback and cannot auto-restart it");
+reviewFocus.Begin(true);
+Check(reviewFocus.Apply(-3)==SelfReviewFocusAction.Stop && reviewFocus.Apply(1)==SelfReviewFocusAction.None, "Microphone recording stops on interruption and is never automatically resumed");
 Console.WriteLine($"ALL {passed} CHECKS PASSED");

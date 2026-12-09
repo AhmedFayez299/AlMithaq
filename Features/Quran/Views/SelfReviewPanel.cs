@@ -132,7 +132,13 @@ internal sealed class SelfReviewPanel : ContentView, IDisposable
             if (!Path.IsPathRooted(source) && Connectivity.Current.NetworkAccess != NetworkAccess.Internet) { await ErrorAsync("تلاوة هذا القارئ غير منزّلة. اتصل بالإنترنت أو اختر قارئًا منزّلًا."); return; }
             var start = _plan.StartAyah == 1 ? 0 : connected.Timings[_plan.StartAyah - 1].Start;
             long? end = connected.Timings.Length > 0 ? connected.Timings[_plan.EndAyah - 1].End : null;
-            for (var i = 0; i < _repeats && !ct.IsCancellationRequested && !_disposed; i++) await _audio.PlayAsync(source, kind, start, end);
+            for (var i = 0; i < _repeats && !ct.IsCancellationRequested && !_disposed; i++)
+            {
+                await _audio.PlayAsync(source, kind, start, end);
+#if ANDROID
+                if (_audio.StoppedByFocus) break;
+#endif
+            }
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); await ErrorAsync("تعذّر تشغيل الصوت. تحقق من الاتصال، أو جرّب قارئًا آخر. تسجيلك لم يُحذف."); }

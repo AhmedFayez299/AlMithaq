@@ -46,23 +46,51 @@ internal sealed class SelfReviewAudio : IDisposable
                 try { File.Delete(path); } catch (IOException ex) { Debug.WriteLine(ex); }
     }
 #if ANDROID
+    public bool StoppedByFocus { get; private set; }
     private global::Android.Media.MediaRecorder? _recorder;
     private global::Android.Media.MediaPlayer? _player;
     private global::Android.Media.AudioManager? _manager;
     private global::Android.Media.AudioFocusRequestClass? _focus;
     private FocusListener? _listener;
-    private sealed class FocusListener(Action lost) : Java.Lang.Object, global::Android.Media.AudioManager.IOnAudioFocusChangeListener
-    { public void OnAudioFocusChange(global::Android.Media.AudioFocus change) { if ((int)change < 0) MainThread.BeginInvokeOnMainThread(lost); } }
-    private void AcquireFocus()
+    private readonly AlMithaq.Core.Logic.SelfReviewFocusPolicy _focusPolicy = new();
+    private TaskCompletionSource _focusAvailable = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private sealed class FocusListener(Action<global::Android.Media.AudioFocus> changed) : Java.Lang.Object, global::Android.Media.AudioManager.IOnAudioFocusChangeListener
+    { public void OnAudioFocusChange(global::Android.Media.AudioFocus change) => MainThread.BeginInvokeOnMainThread(() => changed(change)); }
+    private void OnFocusChanged(global::Android.Media.AudioFocus change)
+    {
+        var action = _focusPolicy.Apply((int)change);
+        StartupTrace.Write($"Self review focus: {change} => {action}; position={(!Loading && _player is not null ? _player.CurrentPosition : -1)}");
+        switch(action)
+        {
+            case AlMithaq.Core.Logic.SelfReviewFocusAction.Stop: StoppedByFocus=true; Suspend(); break;
+            case AlMithaq.Core.Logic.SelfReviewFocusAction.Duck: _player?.SetVolume(_focusPolicy.Volume,_focusPolicy.Volume); break;
+            case AlMithaq.Core.Logic.SelfReviewFocusAction.Pause:
+                if(_focusAvailable.Task.IsCompleted)_focusAvailable=new(TaskCreationOptions.RunContinuationsAsynchronously);
+                if(!Loading && _player?.IsPlaying==true)_player.Pause();
+                break;
+            case AlMithaq.Core.Logic.SelfReviewFocusAction.Resume:
+            case AlMithaq.Core.Logic.SelfReviewFocusAction.RestoreVolume:
+                _player?.SetVolume(_focusPolicy.Volume,_focusPolicy.Volume);
+                _focusAvailable.TrySetResult();
+                if(action==AlMithaq.Core.Logic.SelfReviewFocusAction.Resume && !Loading && _player is not null && Playing is not null)_player.Start();
+                break;
+        }
+        StartupTrace.Write($"Self review focus applied: {action}; playing={(!Loading && _player is not null && _player.IsPlaying)}; volume={_focusPolicy.Volume}");
+    }
+    private void AcquireFocus(bool recording = false)
     {
         _manager = global::Android.App.Application.Context.GetSystemService(global::Android.Content.Context.AudioService) as global::Android.Media.AudioManager;
-        _listener = new FocusListener(Suspend);
+        StoppedByFocus=false;_focusPolicy.Begin(recording);_focusAvailable=new(TaskCreationOptions.RunContinuationsAsynchronously);_focusAvailable.TrySetResult();
+        FocusListener listener = null!;
+        listener = new FocusListener(change => { if(!_disposed && ReferenceEquals(_listener,listener))OnFocusChanged(change); });
+        _listener = listener;
         using var attributes = new global::Android.Media.AudioAttributes.Builder().SetUsage(global::Android.Media.AudioUsageKind.Media)!.SetContentType(global::Android.Media.AudioContentType.Speech)!.Build()!;
         _focus = new global::Android.Media.AudioFocusRequestClass.Builder(global::Android.Media.AudioFocus.GainTransient).SetAudioAttributes(attributes)!.SetOnAudioFocusChangeListener(_listener)!.Build()!;
         if (_manager?.RequestAudioFocus(_focus) != global::Android.Media.AudioFocusRequest.Granted) { ReleaseFocus(); throw new InvalidOperationException("الصوت مشغول الآن. أوقف الصوت الآخر ثم أعد المحاولة."); }
     }
     private void ReleaseFocus()
     {
+        _focusPolicy.Reset();_focusAvailable.TrySetCanceled();
         if (_focus is not null) { _manager?.AbandonAudioFocusRequest(_focus); _focus.Dispose(); _focus = null; }
         _listener?.Dispose(); _listener = null; _manager = null;
     }
@@ -98,7 +126,7 @@ internal sealed class SelfReviewAudio : IDisposable
         RecordingPath = Path.Combine(root, Guid.NewGuid().ToString("N") + ".m4a");
         try
         {
-            AcquireFocus();
+            AcquireFocus(recording: true);
             _recorder = OperatingSystem.IsAndroidVersionAtLeast(31) ? new(global::Android.App.Application.Context) : new();
             _recorder.SetAudioSource(global::Android.Media.AudioSource.Mic);
             _recorder.SetOutputFormat(global::Android.Media.OutputFormat.Mpeg4);
@@ -177,6 +205,8 @@ internal sealed class SelfReviewAudio : IDisposable
                 player.SeekTo(start, global::Android.Media.MediaPlayerSeekMode.Closest);
                 await seek.Task.WaitAsync(TimeSpan.FromSeconds(8), ct); ct.ThrowIfCancellationRequested();
             }
+            await _focusAvailable.Task.WaitAsync(ct);ct.ThrowIfCancellationRequested();
+            player.SetVolume(_focusPolicy.Volume,_focusPolicy.Volume);
             player.Start(); Loading = false; StartupTrace.Write($"Self review clip: {kind} {start}–{end}"); Changed?.Invoke();
             // A short-lived timer exists only while this clip plays; never an idle polling loop.
             while (!ct.IsCancellationRequested && ReferenceEquals(_player, player))
