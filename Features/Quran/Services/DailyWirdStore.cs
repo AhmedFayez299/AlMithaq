@@ -27,14 +27,20 @@ public static class DailyWirdStore
         Preferences.Set(Key, JsonSerializer.Serialize(plan));
         WirdReminders.Refresh();
     }
+    public static void Stop()
+    {
+        Preferences.Remove(Key);
+        // Unlink the daily assignment, preserving the khatmah and all completion history.
+        KhatmahStore.SetLinked(false);
+    }
     public static bool Complete()
     {
         if (Load() is not { } plan) return false;
         var today = DateOnly.FromDateTime(DateTime.Today); if (plan.IsComplete(today)) return false;
         var completionKey = $"quran.wird-completed.{today:yyyyMMdd}";
-        var firstCompletion = !Preferences.ContainsKey(completionKey);
         var finished = plan.Complete(today);
         if (KhatmahStore.Linked) KhatmahStore.CompleteToday(); else Save(finished);
-        Preferences.Set(completionKey, JsonSerializer.Serialize(plan with { CompletedOn = today })); return firstCompletion;
+        // The daily history remains one entry, but each separately confirmed assignment can celebrate.
+        Preferences.Set(completionKey, JsonSerializer.Serialize(plan with { CompletedOn = today })); return true;
     }
 }

@@ -1,4 +1,4 @@
-#if IOS
+﻿#if IOS
 using AlMithaq.Shared.Controls;
 using Microsoft.Maui.Controls.PlatformConfiguration;
 using Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;
@@ -32,6 +32,7 @@ public sealed class AppShell : Microsoft.Maui.Controls.NavigationPage
             if (Preferences.Get("salawat.notification-open", false)) await OpenSalawatAsync();
             if (Preferences.Get("qiyam.notification-open", false)) await OpenQiyamAsync();
             if (Preferences.Get("wird.notification-open", false)) await OpenWirdAsync();
+            if (Preferences.Get("kinship.notification-open",false)) await OpenKinshipAsync();
         });
     }
 
@@ -47,18 +48,12 @@ public sealed class AppShell : Microsoft.Maui.Controls.NavigationPage
             var menu = new ContentPage { BackgroundColor = Color.FromArgb("#99061C15"), FlowDirection = FlowDirection.RightToLeft };
             var items = Ui.Stack(); items.Spacing = 4;
             var header = new MenuBrandHeader(CloseMenuAsync);
-            (string Title, string Glyph, string Route)[] routes = [
-                ("الرئيسية", "\uf015", "home"), ("القرآن الكريم", "\uf02d", "quran"),
-                ("خطة الختمة", "\uf02d", "khatmah"), ("الحفظ والمراجعة", "\uf02e", "hifz"),
-                ("الأذكار والأدعية", "\uf004", "azkar"), ("مواقيت الصلاة", "\uf017", "prayer"),
-                ("قيام الليل", "\uf186", "qiyam"), ("اتجاه القبلة", "\uf14e", "qibla"),
-                ("السبحة", "\uf192", "tasbeeh"), ("حاسبة الزكاة", "\uf1ec", "zakat"),
-                ("الإعدادات", "\uf013", "settings"), ("دليل استخدام الميثاق", "\uf059", "guide"),
-                ("المصادر والتراخيص", "\uf02d", "sources")];
+            var routes = AlMithaq.Shared.Controls.AppMenuCatalog.Items;
+            string? group = null;
             foreach (var route in routes)
             {
-                if (route.Route is "home" or "prayer" or "settings") items.Add(MenuBrandHeader.Group(route.Route == "home" ? "تلاوة وذكر" : route.Route == "prayer" ? "عبادات وأدوات" : "تفضيلات ومساعدة"));
-                items.Add(new NavigationMenuItem(route.Title,"",route.Glyph,()=>_navigator.GoToAsync(route.Route)));
+                if (group != route.Group) { group = route.Group; items.Add(MenuBrandHeader.Group(group)); }
+                items.Add(new NavigationMenuItem(route.Title,route.Caption,route.Glyph,()=>_navigator.GoToAsync(route.Route)));
             }
             var separator = new BoxView { HeightRequest = 1 }; Ui.ThemeProperty(separator, BoxView.ColorProperty, "AppStroke");
             var footerTitle = Ui.Label("الميثاق", 12, true);
@@ -109,6 +104,7 @@ public sealed class AppShell : Microsoft.Maui.Controls.NavigationPage
     }
 
     public Task GoBackAsync() => _navigator.GoBackAsync();
+    public Task OpenKinshipAsync(){Preferences.Remove("kinship.notification-open");return _navigator.GoToAsync("kinship");}
     public Task OpenSalawatAsync() { Preferences.Remove("salawat.notification-open"); return _navigator.GoToAsync("settings"); }
     public Task OpenQiyamAsync() { Preferences.Remove("qiyam.notification-open"); return _navigator.GoToAsync("qiyam"); }
     public Task OpenWirdAsync()

@@ -15,28 +15,17 @@ public partial class AppShell : FlyoutPage
         var header = new MenuBrandHeader();
         var menu = Ui.Stack(); menu.Spacing = 4;
         var buttons = new Dictionary<string, NavigationMenuItem>();
-        (string Title, string Caption, string Glyph, string Route)[] items = [
-            ("الرئيسية", "وردك وصلاتك في مكان واحد", "\uf015", "home"),
-            ("القرآن الكريم", "قراءة وتلاوة وتدبّر", "\uf02d", "quran"),
-            ("خطة الختمة", "ورد يومي حتى موعدك", "\uf02d", "khatmah"),
-            ("الحفظ والمراجعة", "تدرّب وراجع تقدمك", "\uf02e", "hifz"),
-            ("الأذكار والأدعية", "طمأنينة في كل وقت", "\uf004", "azkar"),
-            ("مواقيت الصلاة", "على موعد مع الصلاة", "\uf017", "prayer"),
-            ("قيام الليل", "ورد الليلة وتذكير السحر", "\uf186", "qiyam"),
-            ("اتجاه القبلة", "اعرف وجهتك", "\uf14e", "qibla"),
-            ("السبحة", "ذكر حاضر في يومك", "\uf192", "tasbeeh"),
-            ("حاسبة الزكاة", "المال والذهب وبقية الأنواع", "\uf1ec", "zakat"),
-            ("الإعدادات", "المظهر والأذان والتفضيلات", "\uf013", "settings"),
-            ("دليل استخدام الميثاق", "شرح الميزات خطوة بخطوة", "\uf059", "guide"),
-            ("المصادر والتراخيص", "مراجع المحتوى وحقوقه", "\uf02d", "sources")];
+        var items = AppMenuCatalog.Items;
+        string? group = null;
         foreach (var item in items)
         {
-            if (item.Route is "home" or "prayer" or "settings") menu.Add(MenuBrandHeader.Group(item.Route == "home" ? "تلاوة وذكر" : item.Route == "prayer" ? "عبادات وأدوات" : "تفضيلات ومساعدة"));
+            if (group != item.Group) { group = item.Group; menu.Add(MenuBrandHeader.Group(group)); }
             var button = new NavigationMenuItem(item.Title, item.Caption, item.Glyph, () => navigator.GoToAsync(item.Route));
             buttons[item.Route] = button; menu.Add(button);
         }
         navigator.Navigated += route =>
         {
+            ExitSnackbar.Reset();
             foreach (var pair in buttons)
             {
                 pair.Value.SetSelected(pair.Key == route);
@@ -56,6 +45,8 @@ public partial class AppShell : FlyoutPage
         if (Preferences.Get("salawat.notification-open", false)) Dispatcher.Dispatch(async () => await OpenSalawatAsync());
         if (Preferences.Get("qiyam.notification-open", false)) Dispatcher.Dispatch(async () => await OpenQiyamAsync());
         if (Preferences.Get("wird.notification-open", false)) Dispatcher.Dispatch(async () => await OpenWirdAsync());
+        if (Preferences.Get("kinship.notification-open",false)) Dispatcher.Dispatch(async()=>await OpenKinshipAsync());
+        AlMithaq.Features.Kinship.KinshipCoordinator.Refresh();
         FlowDirection = FlowDirection.RightToLeft;
         StartupTrace.Write("Root constructor complete");
     }
@@ -65,6 +56,7 @@ public partial class AppShell : FlyoutPage
         if (AlMithaq.Features.Quran.Services.DailyWirdStore.Load() is not { } plan) return;
         Preferences.Set("quran.wird-page.request", plan.StartPage); await _navigator.GoToAsync("quran");
     }
+    public Task OpenKinshipAsync(){Preferences.Remove("kinship.notification-open");return _navigator.GoToAsync("kinship");}
     public Task OpenSalawatAsync() { Preferences.Remove("salawat.notification-open"); return _navigator.GoToAsync("settings"); }
     public Task OpenQiyamAsync()
     {
@@ -73,14 +65,15 @@ public partial class AppShell : FlyoutPage
     public Task GoBackAsync() => _navigator.GoBackAsync();
     protected override bool OnBackButtonPressed()
     {
-        if (IsPresented) { IsPresented = false; return true; }
-        if (Detail is NavigationPage current && current.CurrentPage is ContentPage content && PopupSheet.Dismiss(content)) return true;
-        if (base.OnBackButtonPressed()) return true;
+        if (IsPresented) { ExitSnackbar.Reset(); IsPresented = false; return true; }
+        if (Detail is NavigationPage current && current.CurrentPage is ContentPage content && PopupSheet.Dismiss(content)) { ExitSnackbar.Reset(); return true; }
+        if (base.OnBackButtonPressed()) { ExitSnackbar.Reset(); return true; }
         if (Detail is NavigationPage navigation && navigation.CurrentPage is not AlMithaq.Pages.HomePage)
         { _ = _navigator.GoBackAsync(); return true; }
-        _ = ExitSnackbar.ShowAsync(); return true;
+        _ = ExitSnackbar.ShowAsync((Detail as NavigationPage)?.CurrentPage as ContentPage); return true;
     }
 }
 
 
 #endif
+

@@ -1,4 +1,4 @@
-using AlMithaq.Core.Models;
+﻿using AlMithaq.Core.Models;
 using AlMithaq.Core.Logic;
 using AlMithaq.Shared.Controls;
 namespace AlMithaq.Features.Quran.Views;
@@ -20,7 +20,7 @@ public sealed class QuranIndexView : Grid
         _search.Text = ""; return true;
     }
     public QuranIndexView(QuranDocument document, Func<QuranVerse, int> page, IReadOnlyList<VerseBookmark> bookmarks,
-        IReadOnlyList<QuarterStart> quarters, Action<QuranVerse> choose, QuranVerse? resume = null)
+        IReadOnlyList<QuarterStart> quarters, Action<QuranVerse> choose, QuranVerse? resume = null, Func<QuranVerse?>? currentResume = null)
     {
         ClassId = "choice-host"; RowSpacing = 5; Padding = new Thickness(12, 8, 12, 0);
         for (var i = 0; i < 3; i++) RowDefinitions.Add(new(i == 2 ? GridLength.Star : GridLength.Auto));
@@ -33,13 +33,13 @@ public sealed class QuranIndexView : Grid
         var list = new CollectionView { IsGrouped = true, SelectionMode = SelectionMode.None, VerticalOptions = LayoutOptions.Fill, ItemSizingStrategy = ItemSizingStrategy.MeasureFirstItem };
         var tabs = new Grid { ColumnSpacing = 3 };
         var buttons = new List<Button>();
-        var continueReading = Ui.Icon("\uf5da", "متابعة القراءة", () => { choose(resume ?? all[0]); return Task.CompletedTask; });
+        var continueReading = Ui.Icon("\uf5da", "متابعة القراءة", () => { choose(currentResume?.Invoke() ?? resume ?? all[0]); return Task.CompletedTask; });
         continueReading.WidthRequest = continueReading.MinimumWidthRequest = 40;
         continueReading.HeightRequest = continueReading.MinimumHeightRequest = 44;
         continueReading.FontSize = 17;
         Ui.ThemeProperty(continueReading,Button.BackgroundColorProperty,"AppSoft");
         var searchRow = new Grid { ColumnDefinitions = { new(GridLength.Star),new(40) },ColumnSpacing = 7 };
-        searchRow.Add(_search); searchRow.Add(continueReading,1);
+        searchRow.Add(Ui.SearchField(_search)); searchRow.Add(continueReading,1);
         void Render()
         {
             var query = ArabicSearch.Normalize(NumberInput.Normalize(_search.Text ?? ""));
@@ -81,8 +81,7 @@ public sealed class QuranIndexView : Grid
                 .Where(g => g.Count > 0).ToArray();
             foreach (var (button, index) in buttons.Select((b, i) => (b, i)))
             {
-                if (index == tab) { button.BackgroundColor = Ui.Green; button.TextColor = Colors.White; }
-                else { Ui.ThemeProperty(button, Button.BackgroundColorProperty, "AppSoft"); Ui.ThemeProperty(button, Button.TextColorProperty, "AppInk"); }
+                Ui.StyleChoice(button, index == tab, "AppSoft");
             }
         }
         list.GroupHeaderTemplate = new DataTemplate(() =>
@@ -96,7 +95,7 @@ public sealed class QuranIndexView : Grid
         });
         list.ItemTemplate = new DataTemplate(() =>
         {
-            var name = Ui.Label("", 15, true); name.MaxLines = 1; name.LineBreakMode = LineBreakMode.TailTruncation; name.SetBinding(Label.TextProperty, nameof(IndexRow.Title));
+            var name = Ui.Label("", 15, true); name.MaxLines = 1; name.LineBreakMode = LineBreakMode.TailTruncation; 
             var detail = Ui.Label("", 12); detail.MaxLines = 1; detail.LineBreakMode = LineBreakMode.TailTruncation; detail.SetBinding(Label.TextProperty, nameof(IndexRow.Detail)); Ui.ThemeProperty(detail, Label.TextColorProperty, "AppMuted");
             var badge = Ui.Label("", 13, true); badge.HorizontalTextAlignment = TextAlignment.Center; badge.VerticalTextAlignment = TextAlignment.Center;
             var glyph = new QuarterGlyph();
@@ -106,7 +105,9 @@ public sealed class QuranIndexView : Grid
             AppAppearance.Changed += repaint;
             var circle = new Grid { WidthRequest = 38, HeightRequest = 38, VerticalOptions = LayoutOptions.Center, InputTransparent = true }; circle.Add(drawing); circle.Add(badge);
             var number = Ui.Label("", 12); number.SetBinding(Label.TextProperty, new Binding(nameof(IndexRow.Page), stringFormat: "ص {0}")); number.VerticalTextAlignment = TextAlignment.Center; number.HorizontalTextAlignment = TextAlignment.End; Ui.ThemeProperty(number, Label.TextColorProperty, "AppMuted");
-            var words = Ui.Stack(name, detail); words.Spacing = 3; words.VerticalOptions = LayoutOptions.Center;
+            var follow=Ui.Label("متابعة",12);follow.VerticalOptions=LayoutOptions.Center;follow.IsVisible=false;
+            var nameRow=new Grid{FlowDirection=FlowDirection.RightToLeft,ColumnDefinitions={new(GridLength.Auto),new(GridLength.Star)},ColumnSpacing=5};nameRow.Add(follow);nameRow.Add(name,1);
+            var words = Ui.Stack(nameRow, detail); words.Spacing = 3; words.VerticalOptions = LayoutOptions.Center;
             var row = new Grid { ColumnDefinitions = { new(40), new(GridLength.Star), new(44) }, ColumnSpacing = 9, Padding = new Thickness(8, 8), MinimumHeightRequest = 70 };
             row.Add(circle); row.Add(words, 1); row.Add(number, 2);
             row.BindingContextChanged += (_, _) =>
@@ -116,7 +117,19 @@ public sealed class QuranIndexView : Grid
                 badge.Text = item.Quarter > 0 ? "" : item.Badge;
                 if (item.Quarter == 0) badge.TextColor = Colors.White;
                 else Ui.ThemeProperty(badge, Label.TextColorProperty, "AppInk");
-                name.FontFamily = item.Quarter >= 0 ? "AmiriQuran" : "Almarai-Bold"; name.FontSize = item.Quarter >= 0 ? 20 : 15;
+                var chapter=document.Chapters[item.Verse.Surah-1];
+                var surahTitle=tab==0&&item.Quarter<0;
+                follow.IsVisible=surahTitle&&item.Title.StartsWith("متابعة ",StringComparison.Ordinal);
+                name.FontFamily=surahTitle?"SurahNames":item.Quarter>=0?"AmiriQuran":"Almarai-Bold";
+                name.FontSize=surahTitle?24:item.Quarter>=0?20:15;
+                name.FontAttributes=surahTitle?FontAttributes.None:FontAttributes.Bold;
+                name.Text=surahTitle?char.ConvertFromUtf32(0xE000+chapter.Number)+" \uE000":item.Title;
+                name.FlowDirection=surahTitle?FlowDirection.LeftToRight:FlowDirection.RightToLeft;
+                name.HorizontalTextAlignment=surahTitle?TextAlignment.End:TextAlignment.Start;
+                name.MinimumHeightRequest=surahTitle?36:0;
+                name.VerticalTextAlignment=TextAlignment.Center;
+                SemanticProperties.SetDescription(name,item.Title);
+
                 SemanticProperties.SetDescription(row, item.Title + "، " + item.Detail + "، صفحة " + item.Page);
             };
             var tap = new TapGestureRecognizer(); tap.Tapped += (_, _) => { if (row.BindingContext is IndexRow item) choose(item.Verse); }; row.GestureRecognizers.Add(tap);
@@ -128,7 +141,7 @@ public sealed class QuranIndexView : Grid
             var button = Ui.Button(text, () => { tab = index; _search.Text = ""; _search.Placeholder = index == 0 ? "اسم السورة أو رقمها…" : index == 1 ? "الجزء أو السورة أو بداية الربع…" : index == 2 ? "رقم الصفحة…" : "ابحث في علاماتك…"; Render(); }, true);
             button.FontSize = 12; button.Padding = new Thickness(2, 4); button.MinimumHeightRequest = button.HeightRequest = 42; button.BorderWidth = .6; button.BorderColor = Ui.Gold.WithAlpha(.55f); buttons.Add(button); tabs.Add(button, index);
         }
-        list.EmptyView = Ui.Label("لا توجد نتائج أو علامات محفوظة هنا", 13);
+        list.EmptyView = Ui.SearchEmptyView("لا توجد نتائج أو علامات محفوظة هنا", 13);
         _search.TextChanged += (_, _) => Render();
         this.Add(tabs); this.Add(searchRow, 0, 1); this.Add(list, 0, 2);
         Render();

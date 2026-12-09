@@ -29,15 +29,13 @@ public static class SalawatCoordinator
     }
     public static async Task EnableAsync()
     {
+#if ANDROID || IOS
+        if (!SalawatSettings.Valid) { SalawatSettings.Enabled = false; Refresh(); return; }
+        SalawatSettings.Enabled = true;
+        await AlMithaq.Features.PrayerTimes.Services.ReminderAccess.ReviewAsync();
+#else
         if (!SalawatSettings.Valid || !await WirdReminders.RequestPermissionAsync()) { SalawatSettings.Enabled = false; Refresh(); return; }
         SalawatSettings.Enabled = true;
-#if ANDROID
-        if (OperatingSystem.IsAndroidVersionAtLeast(31) && !Platforms.Android.AdhanScheduler.CanSchedule)
-        {
-            using var intent = new global::Android.Content.Intent(global::Android.Provider.Settings.ActionRequestScheduleExactAlarm,
-                global::Android.Net.Uri.Parse("package:" + global::Android.App.Application.Context.PackageName));
-            Platform.CurrentActivity?.StartActivity(intent);
-        }
 #endif
         Refresh();
     }

@@ -53,7 +53,7 @@ public sealed class PageNumberDropdown : ContentView
         {
             var button = Ui.Button("", () => { }, true); button.FontSize = 13; button.CornerRadius = 12; button.Padding = 1; button.HeightRequest = button.MinimumHeightRequest = 42;
             button.SetBinding(Button.TextProperty, ".");
-            button.BindingContextChanged += (_, _) => { if (button.BindingContext is int number) { button.BackgroundColor = number == _page ? Ui.Green : Ui.Paper; button.TextColor = number == _page ? Colors.White : Ui.Ink; } };
+            button.BindingContextChanged += (_, _) => { if (button.BindingContext is int number) { Ui.StyleChoice(button, number == _page, "AppPaper"); } };
             button.Clicked += (_, _) => { if (button.BindingContext is int number) { Close(); SelectedPage = number; } };
             return button;
         });

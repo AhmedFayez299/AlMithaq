@@ -9,6 +9,7 @@ namespace AlMithaq.Pages;
 
 public sealed class SettingsPage : ContentPage
 {
+    private readonly IAppNavigator _navigator;
     private readonly LocationService _locations;
     private readonly QuranMediaService _media;
     private readonly IQuranRepository _quran;
@@ -16,13 +17,18 @@ public sealed class SettingsPage : ContentPage
     private readonly AlMithaq.Features.PrayerTimes.Views.AdhanSettingsView _adhan;
     private readonly AlMithaq.Features.Salawat.Views.SalawatSettingsView _salawat;
     private readonly List<SettingsSection> _sections = [];
+    private readonly Label _reminderAccess = Ui.Label("", 12);
     private readonly Label _storage = Ui.Label("", 12);
     private readonly Label _location = Ui.Label("", 12);
-    public SettingsPage(LocationService locations, QuranMediaService media, IQuranRepository quran, IReadingStore reading)
+    private Action? _refreshPrayerControls;
+    public SettingsPage(LocationService locations, QuranMediaService media, IQuranRepository quran, IReadingStore reading, IAppNavigator navigator)
     {
-        Ui.Page(this, "الإعدادات"); _locations = locations; _media = media; _quran = quran; _reading = reading;
-        var method = new ChoicePicker { Title = "طريقة حساب الصلاة", ItemsSource = PrayerSettings.Methods.Select(m => m.Name).ToArray(), SelectedIndex = PrayerSettings.MethodIndex };
-        method.SelectedIndexChanged += (_, _) => { PrayerSettings.MethodIndex = Math.Max(0, method.SelectedIndex); AdhanCoordinator.Refresh(); };
+        Ui.Page(this, "الإعدادات"); _navigator = navigator; _locations = locations; _media = media; _quran = quran; _reading = reading;
+        var syncingMethod = false;
+        var method = new ChoicePicker { Title = "طريقة حساب الصلاة", DropdownMaxHeight = 500, ItemsSource = PrayerSettings.Methods.Select(m => m.Name).ToArray(), SelectedIndex = PrayerSettings.MethodIndex };
+        method.SelectedIndexChanged += (_, _) => { if (syncingMethod) return; PrayerSettings.MethodIndex = Math.Max(0, method.SelectedIndex); _refreshPrayerControls?.Invoke(); AdhanCoordinator.Refresh(); };
+        var highLatitude = new ChoicePicker { Title = "تقدير الفجر والعشاء في خطوط العرض العليا", ItemsSource = PrayerSettings.HighLatitudeRules.Select(r => r.Name).ToArray(), SelectedIndex = PrayerSettings.HighLatitudeIndex };
+        highLatitude.SelectedIndexChanged += (_, _) => { PrayerSettings.HighLatitudeIndex = Math.Max(0, highLatitude.SelectedIndex); AdhanCoordinator.Refresh(); };
         var hanafi = new Switch { IsToggled = Preferences.Get("prayer.hanafi", false) };
         hanafi.Toggled += (_, e) => { Preferences.Set("prayer.hanafi", e.Value); AdhanCoordinator.Refresh(); };
         var ramadan = new Switch { IsToggled = PrayerSettings.RamadanIsha };
@@ -30,6 +36,56 @@ public sealed class SettingsPage : ContentPage
         var adjustment = new Stepper { Minimum = -30, Maximum = 30, Increment = 1, Value = PrayerSettings.Adjustment };
         var adjustmentLabel = Ui.Label($"تصحيح عام للمواقيت: {PrayerSettings.Adjustment} دقيقة", 12);
         adjustment.ValueChanged += (_, e) => { Preferences.Set("prayer.adjustment", (int)e.NewValue); adjustmentLabel.Text = $"تصحيح عام للمواقيت: {e.NewValue:F0} دقيقة"; AdhanCoordinator.Refresh(); };
+        var egyptSource = new ChoicePicker { Title = "مصدر المواقيت داخل مصر", ItemsSource = new[] { "جدول المدينة الرسمي — الافتراضي", "حساب GPS حسب الموقع الدقيق" } };
+        var egyptCity = new ChoicePicker { Title = "المدينة المعتمدة في جدول الهيئة", DropdownMaxHeight = 500, ItemsSource = AlMithaq.Core.Logic.EgyptPrayerCities.All.Select(c => c.Name).ToArray() };
+        var egyptNote = Ui.Label("", 11);
+        var sourceHeading = Ui.Label("مصدر المواقيت داخل مصر", 13, true);
+        var cityHeading = Ui.Label("المدينة المعتمدة", 13, true);
+        var hanafiRow = Ui.SwitchRow(Ui.Label("العصر وفق المذهب الحنفي", 12), hanafi);
+        var ramadanOptions = Ui.Stack(
+            Ui.SwitchRow(Ui.Label("توقيت العشاء في رمضان", 12), ramadan),
+            Ui.Label("عند التفعيل، يكون العشاء بعد المغرب بساعتين في ليالي رمضان حسب تقويم أم القرى. باقي السنة ساعة ونصف.", 11));
+        var gpsOptions = Ui.Stack(Ui.Label("تحدد طريقة الحساب قواعد المواقيت. يُستخدم موقعك لحسابها في أي مدينة، حتى لو لم يظهر اسمها في القائمة.", 11), hanafiRow,
+            Ui.Label("تقدير الفجر والعشاء عند استمرار الشفق في المناطق الشمالية", 11), highLatitude,
+            ramadanOptions, adjustmentLabel, adjustment);
+        var syncingEgypt = false;
+        var refreshTable = Ui.AsyncButton("تحديث جدول المدينة الرسمي", async () =>
+        {
+            if (_locations.Saved() is not { } saved || PrayerSettings.OfficialCity(saved.Location) is not { } city) return;
+            await PrayerService.PrepareAsync(saved.Location, DateTime.Today, 7, force: true);
+            _refreshPrayerControls?.Invoke(); AdhanCoordinator.Refresh();
+            if (EgyptOfficialTimetable.GetDay(city, DateTime.Today) is null)
+                await PopupSheet.AlertAsync(this,"جدول المدينة غير متاح",EgyptOfficialTimetable.Missing(city,DateTime.Today).Message,"حسنًا");
+            else await PopupSheet.AlertAsync(this,"جدول المدينة",$"جدول {city.Name} لهذا الشهر متاح على الجهاز، ويعمل دون إنترنت للتواريخ المحفوظة.","حسنًا");
+        },true);
+        _refreshPrayerControls = () =>
+        {
+            syncingEgypt = true;
+            try
+            {
+                var egyptian = PrayerSettings.Method == Batoulapps.Adhan.CalculationMethod.EGYPTIAN;
+                var saved = _locations.Saved();
+                syncingMethod = true;
+                try { method.SelectedIndex = saved is null ? PrayerSettings.MethodIndex : PrayerService.MethodIndexFor(saved.Location); }
+                finally { syncingMethod = false; }
+                var city = AlMithaq.Core.Logic.EgyptPrayerCities.Find(PrayerSettings.OfficialCityId)
+                    ?? (saved is null ? AlMithaq.Core.Logic.EgyptPrayerCities.All[0] : AlMithaq.Core.Logic.EgyptPrayerCities.Nearest(saved.Location.Latitude,saved.Location.Longitude));
+                egyptSource.SelectedIndex = PrayerSettings.UseOfficialEgypt ? 0 : 1;
+                egyptCity.SelectedIndex = AlMithaq.Core.Logic.EgyptPrayerCities.All.ToList().FindIndex(c => c.Id == city.Id);
+                var canUseOfficial = egyptian && (saved is null || PrayerSettings.CanUseOfficialEgypt(saved.Location));
+                var official = canUseOfficial && PrayerSettings.UseOfficialEgypt;
+                sourceHeading.IsVisible = egyptSource.IsVisible = canUseOfficial;
+                cityHeading.IsVisible = egyptCity.IsVisible = refreshTable.IsVisible = official && saved is not null;
+                egyptNote.IsVisible = official;
+                egyptNote.Text = saved is null ? "حدّد موقعك لاختيار المدينة وتنزيل جدولها الرسمي."
+                    : "تُحفظ أوقات الهيئة للمدينة المختارة لتعمل دون إنترنت.";
+                gpsOptions.IsVisible = !official;
+                ramadanOptions.IsVisible = PrayerSettings.Method == Batoulapps.Adhan.CalculationMethod.UMM_AL_QURA;
+            }
+            finally { syncingEgypt = false; }
+        };
+        egyptSource.SelectedIndexChanged += (_,_) => { if (syncingEgypt) return; PrayerSettings.UseOfficialEgypt = egyptSource.SelectedIndex == 0; _refreshPrayerControls(); AdhanCoordinator.Refresh(); };
+        egyptCity.SelectedIndexChanged += (_,_) => { if (syncingEgypt || egyptCity.SelectedIndex < 0) return; PrayerSettings.OfficialCityId = AlMithaq.Core.Logic.EgyptPrayerCities.All[egyptCity.SelectedIndex].Id; _refreshPrayerControls(); AdhanCoordinator.Refresh(); };
         var appearance = new ChoicePicker { Title = "مظهر التطبيق", ItemsSource = AppAppearance.Names, SelectedIndex = AppAppearance.Selection };
         var syncingAppearance = false;
         appearance.SelectedIndexChanged += (_, _) => { if (!syncingAppearance) AppAppearance.Apply(appearance.SelectedIndex); };
@@ -48,16 +104,22 @@ public sealed class SettingsPage : ContentPage
         salawatSection.Closed += AlMithaq.Features.Salawat.Services.SalawatCoordinator.StopPreview;
         var adhanSection = Section("الأذان والتنبيهات", "صوت الأذان وتنبيهات الصلاة", "\uf028", _adhan);
         adhanSection.Closed += AdhanCoordinator.StopPreview;
-        var stack = Ui.Stack(heading, caption,
+        var accessSection = Section("أذونات التنبيهات", ReminderAccess.SettingsCaption, "\uf0f3", _reminderAccess,
+            Ui.AsyncButton("مراجعة أذونات التنبيهات", async () => { await ReminderAccess.ReviewAsync(); RefreshReminderAccess(); }, true));
+#if !ANDROID && !IOS
+        accessSection.IsVisible = false;
+#endif
+        var stack = Ui.Stack(heading, caption, accessSection,
             Section("المظهر", "ألوان التطبيق والنمط المفضل", "\uf042", appearance), salawatSection, adhanSection,
             Section("حساب مواقيت الصلاة", "الموقع وطريقة الحساب وتصحيح الوقت", "\uf017", method,
-                Ui.Row(Ui.Label("العصر وفق المذهب الحنفي", 12), hanafi),
-                Ui.Row(Ui.Label("زيادة عشاء أم القرى ٣٠ دقيقة لرمضان", 11), ramadan),
-                adjustmentLabel, adjustment, _location,
+                sourceHeading, egyptSource, cityHeading, egyptCity, egyptNote, refreshTable,
+                gpsOptions, _location,
                 Ui.AsyncButton("إدخال إحداثيات يدويًا", ManualLocationAsync, true),
-                Ui.Label("يُحفظ موقعك على الجهاز. حدّثه مع توقيت الهاتف عند السفر، وراجع طريقة الحساب مع مسجدك المحلي.", 11)),
+                Ui.Label("يُحفظ موقعك على الجهاز. حدّثه عند السفر، وراجع طريقة الحساب مع مسجدك المحلي.", 11)),
+            Section("إعدادات الورد اليومي", "الصفحات والتذكيرات وإيقاف خطة الورد", "\uf5da",
+                Ui.AsyncButton("فتح إعدادات الورد", OpenWirdSettingsAsync, true)),
             Section("التلاوات والتنزيلات", "إدارة مساحة الصوت المحفوظ", "\uf019", _storage,
-                Ui.AsyncButton("حذف التلاوات المنزّلة", ClearAudioAsync, true),
+                Ui.AsyncButton("إدارة التلاوات المنزّلة", () => Navigation.PushAsync(new RecitationDownloadsPage(_media, _quran)), true),
                 Ui.Label("النص والعلامات لا تتأثر بالحذف. تحتاج التلاوات والتفسير الإنترنت أول مرة فقط.", 11)),
             Section("العلامات والملاحظات", "حفظ نسخة من علاماتك أو استعادتها", "\uf02e", Ui.AsyncButton("تصدير نسخة", ExportAsync, true), Ui.AsyncButton("استيراد نسخة", ImportAsync, true)),
             Section("شارك الميثاق", "أرسل رابط البرنامج لمن تحب", "\uf1e0", Ui.Label("لحظات تقربك... وتملأ يومك طمأنينة", 12), Ui.AsyncButton("مشاركة رابط البرنامج", ShareAppAsync, true)));
@@ -65,9 +127,17 @@ public sealed class SettingsPage : ContentPage
         Content = new ScrollView { Content = stack };
     }
     protected override bool OnBackButtonPressed() => ChoicePicker.Dismiss(this) || base.OnBackButtonPressed();
-    protected override void OnAppearing() { base.OnAppearing(); foreach (var section in _sections) section.SetExpanded(false); UpdateLabels(); _adhan.Refresh(); _salawat.Refresh(); }
-    protected override void OnDisappearing() { AdhanCoordinator.StopPreview(); AlMithaq.Features.Salawat.Services.SalawatCoordinator.StopPreview(); base.OnDisappearing(); }
-    private void UpdateLabels() { _storage.Text = $"المساحة المستخدمة للصوت: {_media.AudioBytes() / 1048576d:F1} MB"; _location.Text = _locations.Saved()?.Description ?? "لا يوجد موقع محفوظ"; }
+    protected override async void OnAppearing() { base.OnAppearing(); await ReminderAccess.RefreshAsync(); App.Foregrounded -= OnAppForegrounded; App.Foregrounded += OnAppForegrounded; foreach (var section in _sections) section.SetExpanded(false); UpdateLabels(); _adhan.Refresh(); _salawat.Refresh(); }
+    protected override void OnDisappearing() { App.Foregrounded -= OnAppForegrounded; AdhanCoordinator.StopPreview(); AlMithaq.Features.Salawat.Services.SalawatCoordinator.StopPreview(); base.OnDisappearing(); }
+    private void OnAppForegrounded() => Dispatcher.Dispatch(async () => { await ReminderAccess.RefreshAsync(); RefreshReminderAccess(); });
+    private void RefreshReminderAccess() { _reminderAccess.Text = ReminderAccess.Status; _adhan.Refresh(); _salawat.Refresh(); }
+    private async Task OpenWirdSettingsAsync()
+    {
+        await PopupSheet.PresentAsync<string>(this, "إعدادات الورد اليومي", done =>
+            new AlMithaq.Features.Quran.Views.DailyWirdView(this, async () => { done("read"); await _navigator.GoToAsync("quran"); },
+                async () => { done("plan"); await _navigator.GoToAsync("khatmah"); }));
+    }
+    private void UpdateLabels() { RefreshReminderAccess(); _storage.Text = $"المساحة المستخدمة للصوت: {_media.AudioBytes() / 1048576d:F1} MB"; _location.Text = _locations.Saved()?.Description ?? "لا يوجد موقع محفوظ"; _refreshPrayerControls?.Invoke(); }
     private static Task ShareAppAsync() => Share.Default.RequestAsync(new ShareTextRequest
     {
         Title = "الميثاق",
@@ -80,7 +150,7 @@ public sealed class SettingsPage : ContentPage
         if (!double.TryParse(AlMithaq.Core.Logic.NumberInput.Normalize(lat), NumberStyles.Float, CultureInfo.InvariantCulture, out var a) || !double.TryParse(AlMithaq.Core.Logic.NumberInput.Normalize(lon), NumberStyles.Float, CultureInfo.InvariantCulture, out var b)
             || !double.IsFinite(a) || !double.IsFinite(b) || Math.Abs(a) > 90 || Math.Abs(b) > 180)
         { await PopupSheet.AlertAsync(this, "إحداثيات غير صحيحة", "اكتب أرقامًا صحيحة ضمن الحدود، واستخدم النقطة للفاصل العشري.", "حسنًا"); return; }
-        _locations.SaveManual(a, b); UpdateLabels();
+        await _locations.SaveManualAsync(a, b); UpdateLabels();
     }
     private async Task ClearAudioAsync()
     {

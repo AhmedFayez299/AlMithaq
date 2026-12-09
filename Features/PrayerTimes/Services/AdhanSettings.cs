@@ -17,7 +17,30 @@ public static class AdhanSettings
 
 public static class AdhanCoordinator
 {
+    private static readonly SemaphoreSlim PreparationGate = new(1,1);
+    private static long _refreshVersion;
     public static void Refresh()
+    {
+        var version = Interlocked.Increment(ref _refreshVersion);
+        var location = new LocationService().Saved();
+        if (location is null || PrayerSettings.OfficialCity(location.Location) is null) { RefreshLocal(); return; }
+        // Restore verified cached alarms immediately on boot/offline; a network refresh must never delay them.
+        RefreshLocal();
+        _ = PrepareAndRefreshAsync(version, location.Location);
+    }
+    private static async Task PrepareAndRefreshAsync(long version, Location location)
+    {
+        await PreparationGate.WaitAsync();
+        try
+        {
+            if (version != Interlocked.Read(ref _refreshVersion)) return;
+            await PrayerService.PrepareAsync(location, DateTime.Today.AddDays(-1), 9);
+            if (version == Interlocked.Read(ref _refreshVersion)) RefreshLocal();
+        }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); Preferences.Set("adhan.error", "تعذر تجهيز جدول المدينة الرسمي؛ حدّثه من الإعدادات."); }
+        finally { PreparationGate.Release(); }
+    }
+    private static void RefreshLocal()
     {
 #if ANDROID
         try { Platforms.Android.AdhanScheduler.Refresh(); }
@@ -37,7 +60,7 @@ public static class AdhanCoordinator
 #if ANDROID
             return Platforms.Android.AdhanScheduler.Status;
 #elif IOS
-            return AdhanSettings.Enabled ? "تنبيه الصلاة مفعّل حسب إذن إشعارات iPhone" : "الأذان غير مفعّل";
+            return Platforms.iOS.LocalReminders.AdhanStatus;
 #else
             return "تنبيه الصلاة غير متاح على هذا النظام";
 #endif
@@ -45,21 +68,10 @@ public static class AdhanCoordinator
     }
     public static async Task EnableAsync()
     {
-#if ANDROID
-        if (global::Android.OS.Build.VERSION.SdkInt >= global::Android.OS.BuildVersionCodes.Tiramisu)
-        {
-            var granted = await Permissions.RequestAsync<AdhanNotificationPermission>();
-            if (granted != PermissionStatus.Granted) { AdhanSettings.Enabled = false; return; }
-        }
+#if ANDROID || IOS
         AdhanSettings.Enabled = true;
-        if (OperatingSystem.IsAndroidVersionAtLeast(31) && !Platforms.Android.AdhanScheduler.CanSchedule)
-        {
-            var intent = new global::Android.Content.Intent(global::Android.Provider.Settings.ActionRequestScheduleExactAlarm,
-                global::Android.Net.Uri.Parse("package:" + global::Android.App.Application.Context.PackageName));
-            Platform.CurrentActivity?.StartActivity(intent);
-        }
-#elif IOS
-        AdhanSettings.Enabled = await Platforms.iOS.LocalReminders.RequestPermissionAsync();
+        await ReminderAccess.ReviewAsync();
+
 #else
         await Task.CompletedTask;
 #endif

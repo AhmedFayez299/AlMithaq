@@ -1,0 +1,4 @@
+<Project>
+  <PropertyGroup><CodexBuildStorageProject>AlMithaq</CodexBuildStorageProject></PropertyGroup>
+  <Import Project="E:\Projects\_BuildArtifacts\config\BuildStorage.props" Condition="Exists('E:\Projects\_BuildArtifacts\config\BuildStorage.props')" />
+</Project>

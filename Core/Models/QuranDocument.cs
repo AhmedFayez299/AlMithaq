@@ -1,4 +1,4 @@
-﻿namespace AlMithaq.Core.Models;
+namespace AlMithaq.Core.Models;
 
 public sealed class QuranDocument
 {
@@ -34,7 +34,7 @@ public sealed class QuranVerse
 
 public sealed record ReadingPosition(int Surah, int Ayah);
 public sealed record VerseBookmark(int Surah, int Ayah, string Note, DateTime Updated);
-public sealed record Reciter(string Id, string Name, string? EveryAyahFolder = null)
+public sealed record Reciter(string Id, string Name, string? EveryAyahFolder = null, bool ChapterOnly = false)
 {
     public override string ToString() => Name;
 }

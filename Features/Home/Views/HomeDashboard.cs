@@ -12,6 +12,9 @@ public partial class HomePage : ContentPage
     private readonly IQuranRepository _quran;
     private readonly IReadingStore _reading;
     private readonly LocationService _locations;
+    private readonly ActivityIndicator _locating=new(){WidthRequest=16,HeightRequest=16,Color=Color.FromArgb("#DCC38A"),IsVisible=false,InputTransparent=true};
+    private Button? _locateButton;
+    private bool _locationBusy;
     private readonly IPrayerService _prayers;
     private readonly AzkarRepository _azkar;
     private readonly DailyCardsView _verseCards = new("آية وذكر اليوم", true);
@@ -29,7 +32,12 @@ public partial class HomePage : ContentPage
     private readonly Label _azkarStat = Ui.Label("", 15, true);
     private readonly Label _tasbeehStat = Ui.Label("", 15, true);
     private readonly Label _marksStat = Ui.Label("", 15, true);
+    private readonly ReminderToggle _homeSalawatToggle = new();
+    private bool _syncHomeSalawat, _permissionPromptOpen;
+    private long _homeVisit;
+    private (long Visit, long Session)? _permissionPromptShown;
     private readonly Label _adhanStatus = Ui.Label("", 10);
+    private static string ShortLocationName(string description) => description.Split('،', 2)[0].Trim();
     private readonly Label _locationName = Ui.Label("حدد موقعك", 12, true);
     private readonly Label _prayerName = Ui.Label("الصلاة القادمة", 23, true);
     private readonly Label _wirdSummary = Ui.Label("", 12);
@@ -45,6 +53,7 @@ public partial class HomePage : ContentPage
     private string _timesLocation = "";
     private IDispatcherTimer? _timer;
     private bool _active, _updating, _wirdEditorOpen;
+    private readonly AlMithaq.Core.Logic.DailyWirdPromptGate _wirdPrompt = new();
     private Border? _timesCard;
     private PrayerInfo? _next;
     private readonly List<(Border Cell, Label Name, Label Time, string Prayer)> _prayerCells = [];
@@ -107,7 +116,7 @@ public partial class HomePage : ContentPage
         _remaining.HorizontalTextAlignment = _prayer.HorizontalTextAlignment = TextAlignment.End;
         _locationName.MaxLines = 1; _locationName.LineBreakMode = LineBreakMode.TailTruncation; _locationName.VerticalOptions = LayoutOptions.Center;
         var prayerLabel = Ui.Label("الصلاة القادمة", 12, true); prayerLabel.TextColor = Color.FromArgb("#DCC38A");
-        var locate = Ui.AsyncButton("تحديد الموقع", SelectLocationAsync, true);
+        var locate = _locateButton = Ui.AsyncButton("تحديد الموقع", SelectLocationAsync, true);
         locate.ImageSource = new FontImageSource { FontFamily = "FontIconSolid", Glyph = "\uf3c5", Size = 14, Color = Color.FromArgb("#DCC38A") };
         locate.ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Right, 5);
         locate.FontSize = 10; locate.MinimumHeightRequest = 28; locate.Padding = 0;
@@ -118,7 +127,9 @@ public partial class HomePage : ContentPage
 #endif
         locate.TextColor = Color.FromArgb("#DCC38A"); locate.BackgroundColor = Colors.Transparent; locate.BorderWidth = 0;
         var place = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 6 };
-        place.Add(_locationName); place.Add(locate, 1);
+        var locateHost=new Grid();locateHost.Add(locate);_locating.HorizontalOptions=LayoutOptions.End;_locating.VerticalOptions=LayoutOptions.Center;locateHost.Add(_locating);
+        SemanticProperties.SetDescription(_locating,"جارٍ تحديد الموقع");
+        place.Add(_locationName); place.Add(locateHost, 1);
         var prayerText = Ui.Stack(prayerLabel, _prayerName, _prayer, _remaining, place);
         prayerText.Spacing = 1; prayerText.Padding = new Thickness(8, 10, 14, 6);
         prayerText.FlowDirection = FlowDirection.RightToLeft;
@@ -143,14 +154,14 @@ public partial class HomePage : ContentPage
         {
             Preferences.Set("quran.resume.request", true); await _navigator.GoToAsync("quran");
         });
-        var wirdCard = ReadingCard("وردي اليوم", _wirdSummary, _wirdProgress, "layers", OpenWirdAsync);
+        var wirdCard = ReadingCard("وردي اليوم", _wirdSummary, _wirdProgress, "layers", OpenWirdAsync, OpenWirdEditorAsync);
         var wirdEdit = new TapGestureRecognizer(); wirdEdit.Tapped += async (_, _) => await OpenWirdEditorAsync();
         _wirdSummary.GestureRecognizers.Add(wirdEdit);
         var readingCards = new Grid { FlowDirection = FlowDirection.RightToLeft, ColumnDefinitions = { new(GridLength.Star), new(GridLength.Star) }, ColumnSpacing = 8 };
         readingCards.Add(readingCard); readingCards.Add(wirdCard, 1);
-        var features = new Grid { ColumnSpacing = 6, RowSpacing = 7 };
+        var features = new Grid { ColumnSpacing = 6, RowSpacing = 10 };
         for (var column = 0; column < 4; column++) features.ColumnDefinitions.Add(new(GridLength.Star));
-        for (var row = 0; row < 2; row++) features.RowDefinitions.Add(new(GridLength.Auto));
+        for (var row = 0; row < 3; row++) features.RowDefinitions.Add(new(GridLength.Auto));
         (string Title, string Route, RectF Crop)[] shortcuts =
         [
             ("القرآن الكريم", "quran", new(3, 0, 1, 1)),
@@ -160,19 +171,24 @@ public partial class HomePage : ContentPage
             ("السبحة", "tasbeeh", new(3, 1, 1, 1)),
             ("قيام الليل", "qiyam", new(2, 1, 1, 1)),
             ("الحفظ والمراجعة", "hifz", new(1, 1, 1, 1)),
-            ("الزكاة", "zakat", new(0, 1, 1, 1))
+            ("الزكاة", "zakat", new(0, 1, 1, 1)),
+            ("الأحاديث النبوية", "hadith", new()),
+            ("سُنّة نعيشها", "sunnah", new()),
+            ("صلة الرحم", "kinship", new()),
+            ("المساجد", "mosques", new())
         ];
         for (var index = 0; index < shortcuts.Length; index++)
         {
             var item = shortcuts[index];
-            var art = new HomeDesignArt(item.Crop) { HeightRequest = 59, WidthRequest = 70, HorizontalOptions = LayoutOptions.Center };
+            View art = index < 8 ? new HomeDesignArt(item.Crop) : new Image { Source = item.Route=="sunnah"?"home_sunnah_v2.png":"home_"+item.Route+".png", Aspect=Aspect.AspectFit };
+            art.HeightRequest=59;art.WidthRequest=70;art.HorizontalOptions=LayoutOptions.Center;art.InputTransparent=true;
             var title = Ui.Label(item.Title, 11, true); title.HorizontalTextAlignment = TextAlignment.Center;
             title.MaxLines = 2; title.HeightRequest = 36; title.VerticalTextAlignment = TextAlignment.Center;
             if (item.Route == "hifz") title.LineHeight = .85;
             var surface = HomeCard(title); surface.Padding = new Thickness(3, 30, 3, 4); surface.HeightRequest = 71;
             var body = new Grid { HeightRequest = 100, RowDefinitions = { new(29), new(GridLength.Star) }, IsClippedToBounds = false };
             body.Add(surface, 0, 1);
-            art.HeightRequest = 59; art.VerticalOptions = LayoutOptions.Start; Grid.SetRowSpan(art, 2); body.Add(art);
+            if(item.Route=="kinship"){art.WidthRequest=56;art.HeightRequest=49;art.TranslationY=5;}else art.HeightRequest = 59; art.VerticalOptions = LayoutOptions.Start; Grid.SetRowSpan(art, 2); body.Add(art);
             var card = body;
             var tap = new TapGestureRecognizer(); tap.Tapped += async (_, _) => await _navigator.GoToAsync(item.Route);
             card.GestureRecognizers.Add(tap); SemanticProperties.SetDescription(card, item.Title);
@@ -180,12 +196,14 @@ public partial class HomePage : ContentPage
         }
         var contextCard = MosqueBanner(_contextTitle, "qiyam");
         var azkarCard = MosqueBanner(_azkarContextTitle, "azkar");
-        var reminders = new ReminderToggle { IsToggled = AlMithaq.Features.Salawat.Services.SalawatSettings.Enabled, VerticalOptions = LayoutOptions.Center };
+        var reminders = _homeSalawatToggle; reminders.VerticalOptions = LayoutOptions.Center;
+        RefreshReminderControls();
         reminders.Toggled += async (_, e) =>
         {
+            if (_syncHomeSalawat) return;
             if (e.Value) await AlMithaq.Features.Salawat.Services.SalawatCoordinator.EnableAsync();
             else { AlMithaq.Features.Salawat.Services.SalawatSettings.Enabled = false; AlMithaq.Features.Salawat.Services.SalawatCoordinator.Refresh(); }
-            reminders.IsToggled = AlMithaq.Features.Salawat.Services.SalawatSettings.Enabled;
+            RefreshReminderControls();
         };
         var remindText = Ui.Label("تذكير الصلاة على النبي", 12, true); remindText.VerticalOptions = LayoutOptions.Center;
         var blessing = Ui.Label("ﷺ", 22); blessing.FontFamily = "AmiriQuran"; blessing.VerticalTextAlignment = TextAlignment.Center;
@@ -198,14 +216,17 @@ public partial class HomePage : ContentPage
         var dayGrid = new Grid { ColumnDefinitions = { new(GridLength.Star), new(58) }, ColumnSpacing = 10 };
         dayGrid.Add(dayBody); dayGrid.Add(_dayProgress, 1);
         var dayCard = HomeCard(dayGrid);
+        var achievementsTap = new TapGestureRecognizer(); achievementsTap.Tapped += async (_, _) => await OpenAchievementsAsync(false); dayCard.GestureRecognizers.Add(achievementsTap);
+        SemanticProperties.SetDescription(dayCard, "عرض تفاصيل إنجازات اليوم");
         var khatmahArrow = Ui.Icon("\uf053", "متابعة الختمة", () => _navigator.GoToAsync("khatmah"));
         khatmahArrow.WidthRequest = khatmahArrow.HeightRequest = khatmahArrow.MinimumWidthRequest = khatmahArrow.MinimumHeightRequest = 26;
         khatmahArrow.FontSize = 12; khatmahArrow.CornerRadius = 7;
         Ui.ThemeProperty(khatmahArrow, Button.BackgroundColorProperty, "HomeSelected");
         var khatmahHead = SummaryHeading("ختمتي", "layers", khatmahArrow);
         var khatmahBody = Ui.Stack(khatmahHead, _khatmahSummary, _khatmahProgress); khatmahBody.Spacing = 6;
-        var stack = Ui.Stack(dateCard, heroCard, timesCard, readingCards, features, azkarCard, _verseCards, contextCard, reminderCard, dayCard, KhatmahCard(khatmahBody));
-        stack.Padding = new Thickness(12, 4, 12, 12); stack.Spacing = 8;
+        _extraCards["khatmah"] = KhatmahCard(khatmahBody);
+        var stack = Ui.Stack(dateCard, heroCard, timesCard, features, readingCards, reminderCard, azkarCard, _verseCards, contextCard, dayCard, new HomeSectionDivider(), CreateExtraSections());
+        stack.Padding = new Thickness(12, 4, 12, 12); stack.Spacing = 11;
         var pageLayout = new Grid { ClassId = "choice-host", RowDefinitions = { new(GridLength.Auto), new(GridLength.Star) } };
         pageLayout.Add(heading); pageLayout.Add(new ScrollView { Content = stack }, 0, 1); Content = pageLayout;
         StartupTrace.Write("Home constructor complete");
@@ -263,7 +284,7 @@ public partial class HomePage : ContentPage
         button.ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Left, 6);
         button.FlowDirection = FlowDirection.LeftToRight;
     }
-    private static Border ReadingCard(string title, Label detail, ProgressBar progress, string icon, Func<Task> action)
+    private static Border ReadingCard(string title, Label detail, ProgressBar progress, string icon, Func<Task> action, Func<Task>? settings = null)
     {
         var heading = Ui.Label(title, 12, true); heading.VerticalTextAlignment = TextAlignment.Center; heading.MaxLines = 1;
         var symbol = new HomeNavigationIcon(icon) { WidthRequest = 23, HeightRequest = 23, Tint = Ui.Gold };
@@ -276,6 +297,15 @@ public partial class HomePage : ContentPage
         var lower = new Grid { FlowDirection = FlowDirection.LeftToRight, ColumnDefinitions = { new(26), new(GridLength.Star) }, ColumnSpacing = 10 };
         progress.HeightRequest = 3; progress.VerticalOptions = LayoutOptions.End;
         lower.Add(arrow); lower.Add(progress, 1);
+        if (settings is not null)
+        {
+            head.ColumnDefinitions.Add(new(26));
+            var edit = Ui.Icon("\uf1de", "إعدادات الورد", settings);
+            edit.WidthRequest = edit.HeightRequest = edit.MinimumWidthRequest = edit.MinimumHeightRequest = 26;
+            edit.FontSize = 13; edit.CornerRadius = 7;
+            Ui.ThemeProperty(edit, Button.BackgroundColorProperty, "HomeSelected");
+            head.Add(edit, 2);
+        }
         var body = Ui.Stack(head, detail, lower); body.Spacing = 2;
         var card = HomeCard(body); card.Padding = new Thickness(9, 7); card.HeightRequest = 87;
         var tap = new TapGestureRecognizer(); tap.Tapped += async (_, _) => await action(); card.GestureRecognizers.Add(tap);
@@ -297,6 +327,7 @@ public partial class HomePage : ContentPage
                 done("open"); await _navigator.GoToAsync("quran");
             }, async () => { done("plan"); await _navigator.GoToAsync("khatmah"); }));
         RefreshProgress();
+        await RefreshExtraSectionsAsync();
         } finally { _wirdEditorOpen = false; }
     }
     private async Task OpenWirdAsync()
@@ -306,37 +337,51 @@ public partial class HomePage : ContentPage
         Preferences.Set("quran.wird-page.request", plan.StartPage);
         await _navigator.GoToAsync("quran");
     }
+    private Task OpenAchievementsAsync(bool weekly)
+    {
+        Preferences.Set("achievements.week.request", weekly);
+        return _navigator.GoToAsync("achievements");
+    }
     private void RefreshProgress()
     {
         var plan = AlMithaq.Features.Quran.Services.DailyWirdStore.Load();
         var complete = plan?.IsComplete(DateOnly.FromDateTime(DateTime.Today)) == true;
         _wirdSummary.Text = plan is null ? "حدد وردك اليومي" : complete ? "أتممت ورد اليوم ✓" : $"الصفحات {plan.StartPage}–{plan.EndPage}";
-        _wirdProgress.Progress = complete ? 1 : 0; _dayProgress.Progress = _wirdProgress.Progress;
+        _wirdProgress.Progress = complete ? 1 : 0;
         var khatmah = AlMithaq.Features.Quran.Services.KhatmahStore.Load();
         _khatmahSummary.Text = khatmah is null ? "ابدأ خطة ختمة تناسب وقتك" : khatmah.IsFinished ? "أتممت الختمة ✓" : $"قرأت {khatmah.ReadPages} صفحة · المتبقي {khatmah.RemainingPages}";
         _khatmahProgress.Progress = khatmah?.Progress ?? 0;
-        _daySummary.Text = $"{(complete ? "أتممت وردك اليوم" : "خطوة أخرى نحو إتمام وردك")}\nالأذكار {_azkarStat.Text} · تسبيحات اليوم {_tasbeehStat.Text}";
         _contextTitle.Text = "قيام الليل";
         _azkarContextTitle.Text = DateTime.Now.Hour < 12 ? "أذكار الصباح" : "أذكار المساء";
     }
     private async Task SelectLocationAsync()
     {
+        if(_locationBusy)return;_locationBusy=true;
+        var pin=_locateButton?.ImageSource;
+        if(_locateButton is not null){_locateButton.ImageSource=null;_locateButton.Padding=new Thickness(20,0,0,0);}
+        _locating.IsVisible=_locating.IsRunning=true;
         try
         {
             var result = await _locations.AcquireAsync(CancellationToken.None);
-            _locationName.Text = result.Description; _timesDate = default; _next = null;
+            _locationName.Text = ShortLocationName(result.Description); _timesDate = default; _next = null;
             await UpdateAsync();
         }
         catch (Exception ex)
         {
             await PopupSheet.AlertAsync(this, "تحديد الموقع", ex.Message, "حسنًا");
         }
+        finally {
+            _locating.IsRunning=_locating.IsVisible=false;
+            if(_locateButton is not null){_locateButton.ImageSource=pin;_locateButton.Padding=0;}
+            _locationBusy=false;
+        }
     }
 
     protected override async void OnAppearing()
     {
         StartupTrace.Write("Home appearing");
-        base.OnAppearing(); _active = true; _next = null; _timesDate = default;
+        base.OnAppearing(); _homeVisit++; await ReminderAccess.RefreshAsync(); RefreshReminderControls(); _active = true; _next = null; _timesDate = default;
+        App.Foregrounded -= OnAppForegrounded; App.Foregrounded += OnAppForegrounded;
         RefreshProgress();
         _tasbeehStat.Text = Preferences.Get($"tasbeeh.day.{DateTime.Today:yyyyMMdd}", 0).ToString(); _marksStat.Text = _reading.GetBookmarks().Count.ToString();
         _adhanStatus.Text = AdhanSettings.Enabled ? "الأذان · " + AdhanCoordinator.Status : "الأذان غير مفعّل · فعّله من الإعدادات";
@@ -350,16 +395,47 @@ public partial class HomePage : ContentPage
         await UpdateAsync();
         StartupTrace.Write("Home clock updated");
         await RefreshDailyContentAsync();
+        try { await RefreshExtraSectionsAsync(); } catch(Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
         if (Preferences.Get("home.wird.open", false)) await OpenWirdEditorAsync();
-        else if (!AlMithaq.Features.Quran.Services.KhatmahStore.Linked && AlMithaq.Features.Quran.Services.DailyWirdStore.Load() is { } pending && pending.IsOverdue(DateOnly.FromDateTime(DateTime.Today)))
+        else await ShowHomePromptsAsync();
+    }
+    private void OnAppForegrounded() => Dispatcher.Dispatch(async () => { await ReminderAccess.RefreshAsync(); RefreshReminderControls(); await ShowHomePromptsAsync(); });
+    private void RefreshReminderControls()
+    {
+        _syncHomeSalawat = true;
+        try {
+            _homeSalawatToggle.IsToggled = AlMithaq.Features.Salawat.Services.SalawatSettings.Enabled && ReminderAccess.State.Ready;
+        } finally { _syncHomeSalawat = false; }
+    }
+    private async Task ShowHomePromptsAsync()
+    {
+#if ANDROID || IOS
+        var key = (_homeVisit, App.ForegroundSession);
+        if (_active && !_wirdEditorOpen && !_permissionPromptOpen && !ReminderAccess.IsReviewing && !ReminderAccess.State.Ready && _permissionPromptShown != key)
         {
-            var key = $"wird.overdue.shown.{DateTime.Today:yyyyMMdd}";
-            if (!Preferences.Get(key,false))
-            {
-                Preferences.Set(key,true);
-                if (await PopupSheet.AlertAsync(this,"وردك ينتظرك",$"لم يكتمل وردك السابق من صفحة {pending.StartPage} إلى {pending.EndPage}. أتممه أولًا، وسنجهّز ورد اليوم مباشرة.","فتح وردي","لاحقًا")) await OpenWirdEditorAsync();
-            }
+            _permissionPromptShown = key; _permissionPromptOpen = true;
+            try {
+                if (await PopupSheet.AlertAsync(this, "فعّل تنبيهات الميثاق", ReminderAccess.Requirements, "تفعيل الأذونات", "لاحقًا"))
+                    await ReminderAccess.ReviewAsync();
+                RefreshReminderControls();
+            } finally { _permissionPromptOpen = false; }
+            return;
         }
+        if (_permissionPromptOpen || ReminderAccess.IsReviewing) return;
+#endif
+        await ShowPendingWirdAsync();
+    }
+    private async Task ShowPendingWirdAsync()
+    {
+        if (!_active || _wirdEditorOpen || AlMithaq.Features.Quran.Services.KhatmahStore.Linked) return;
+        var pending = AlMithaq.Features.Quran.Services.DailyWirdStore.Load();
+        if (!_wirdPrompt.TryBegin(pending, DateOnly.FromDateTime(DateTime.Today), App.ForegroundSession, AlMithaq.Features.Quran.Services.WirdReminders.StartupEnabled)) return;
+        try
+        {
+            if (await PopupSheet.AlertAsync(this,"وردك ينتظرك",$"لم يكتمل وردك السابق من صفحة {pending!.StartPage} إلى {pending.EndPage}. أتممه أولًا، وسنجهّز ورد اليوم مباشرة.","فتح وردي","لاحقًا",dismissible:false) && _active)
+                await OpenWirdEditorAsync();
+        }
+        finally { _wirdPrompt.End(); }
     }
     private async Task RefreshDailyContentAsync()
     {
@@ -404,12 +480,19 @@ public partial class HomePage : ContentPage
     }
     protected override void OnDisappearing()
     {
+        App.Foregrounded -= OnAppForegrounded;
         _active = false; if (_timer is not null) { _timer.Stop(); _timer.Tick -= Tick; _timer = null; } base.OnDisappearing();
     }
     private async void Tick(object? sender, EventArgs e)
     {
         await UpdateAsync();
-        if (_active && _cardsDate != DateTime.Today) await RefreshDailyContentAsync();
+        if (_active && _extraSlot != CurrentExtraSlot)
+        { try { await RefreshExtraSectionsAsync(); } catch(Exception ex) { System.Diagnostics.Debug.WriteLine(ex); } }
+        if (_active && _cardsDate != DateTime.Today)
+        {
+            await RefreshDailyContentAsync();
+            await ShowPendingWirdAsync();
+        }
     }
     private async Task UpdateAsync()
     {
@@ -428,10 +511,11 @@ public partial class HomePage : ContentPage
             var now = state.Now;
             _azkarContextTitle.Text = now.Hour < 12 ? "أذكار الصباح" : "أذكار المساء";
             var location = state.Location;
-            if (_timesCard is not null) _timesCard.IsVisible = location is not null;
-            _locationName.Text = location?.Description ?? "حدد موقعك";
+            if (_timesCard is not null) _timesCard.IsVisible = location is not null && _prayerCells.Count > 0;
+            _locationName.Text = location is null ? "حدد موقعك" : ShortLocationName(location.Description);
             if (location is null) { _prayerName.Text = "موقعك أولًا"; _prayer.Text = "—"; _remaining.Text = "حدد موقعك لحساب المواقيت"; return; }
-            var locationKey = FormattableString.Invariant($"{location.Location.Latitude:F5},{location.Location.Longitude:F5}");
+            now = PrayerService.Now(location.Location);
+            var locationKey = FormattableString.Invariant($"{location.Location.Latitude:F5},{location.Location.Longitude:F5},{PrayerService.SettingsKey}");
             if (_timesDate != now.Date || _timesLocation != locationKey)
             {
                 _next = await _prayers.GetNextPrayer(location.Location); _todayTimes.Clear(); _prayerCells.Clear(); _highlightedPrayer = null; var column = 0;
@@ -452,6 +536,7 @@ public partial class HomePage : ContentPage
                     _todayTimes.Add(cell, column++);
                 }
                 _timesDate = now.Date; _timesLocation = locationKey;
+                if (_timesCard is not null) _timesCard.IsVisible = true;
             }
             if (_next is null || _next.Time <= now) _next = await _prayers.GetNextPrayer(location.Location);
             if (_highlightedPrayer != _next.Name)
@@ -464,11 +549,26 @@ public partial class HomePage : ContentPage
                 }
                 _highlightedPrayer = _next.Name;
             }
-            var diff = _next.Time - now; _prayerName.Text = _next.Name; _prayer.Text = _next.Time.ToString("h:mm tt", new CultureInfo("ar-EG"));
+            var diff = _next.Time - now; _prayerName.FontSize = 20; _prayer.FontSize = 22; _prayerName.Text = _next.Name + (_next.Time.Date > now.Date ? " · غدًا" : ""); _prayer.Text = _next.Time.ToString("h:mm tt", new CultureInfo("ar-EG"));
             _remaining.Text = $"متبقي {Math.Max(0, (int)diff.TotalHours):D2}:{diff.Minutes:D2}:{diff.Seconds:D2}";
         }
-        catch (Exception ex) { _prayer.Text = "راجع إعدادات الموقع وطريقة الحساب"; System.Diagnostics.Debug.WriteLine(ex); }
+        catch (AlMithaq.Core.Logic.OfficialTimetableUnavailableException)
+        {
+            _prayerName.FontSize = 14; _prayer.FontSize = 18; _prayerName.Text = "جدول المدينة غير متاح"; _prayer.Text = "—";
+            _remaining.Text = "اتصل بالإنترنت وحدّث الجدول من الإعدادات";
+            _todayTimes.Clear(); _prayerCells.Clear(); _timesDate = default;
+        }
+        catch (Exception ex)
+        {
+            _prayerName.FontSize = 14; _prayer.FontSize = 18;
+            _prayerName.Text = "تعذّر تحميل المواقيت"; _prayer.Text = "—";
+            _remaining.Text = "راجع الموقع وطريقة الحساب من الإعدادات";
+            _todayTimes.Clear(); _prayerCells.Clear(); _timesDate = default;
+            System.Diagnostics.Debug.WriteLine(ex);
+        }
         finally { _updating = false; }
     }
 }
+
+
 

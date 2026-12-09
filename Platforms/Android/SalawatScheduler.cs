@@ -27,14 +27,14 @@ public static class SalawatScheduler
         for (var i = 0; i < 2; i++) { using var old = Pending(i, new Intent(Context, typeof(SalawatReceiver))); Manager.Cancel(old); }
         var generation = Guid.NewGuid().ToString("N"); Preferences.Set("salawat.generation", generation); Preferences.Set("salawat.error", ""); Preferences.Set("salawat.next", 0L);
         if (!SalawatSettings.Enabled) { SalawatPlaybackService.Stop(); NotificationManagerCompat.From(Context)!.Cancel(9500); return; }
-        if (!SalawatSettings.Valid || !NotificationManagerCompat.From(Context)!.AreNotificationsEnabled()) return;
+        if (!SalawatSettings.Valid || !AdhanScheduler.CanSchedule || !NotificationManagerCompat.From(Context)!.AreNotificationsEnabled()) return;
         var next = LocalReminderPlan.Next(DateTimeOffset.Now, TimeZoneInfo.Local, SalawatSettings.Start, SalawatSettings.End, SalawatSettings.Intervals[SalawatSettings.IntervalIndex]);
         using var intent = new Intent(Context, typeof(SalawatReceiver)); intent.PutExtra("at", next.ToUnixTimeMilliseconds()); intent.PutExtra("generation", generation);
         using var pending = Pending(0, intent); Schedule(next.ToUnixTimeMilliseconds(), pending); Preferences.Set("salawat.next", next.ToUnixTimeMilliseconds());
     }
     public static void Test()
     {
-        if (!SalawatSettings.Enabled || !NotificationManagerCompat.From(Context)!.AreNotificationsEnabled()) throw new InvalidOperationException("فعّل التذكير واسمح بإشعارات التطبيق أولًا");
+        if (!SalawatSettings.Enabled || !AdhanScheduler.CanSchedule || !NotificationManagerCompat.From(Context)!.AreNotificationsEnabled()) throw new InvalidOperationException("فعّل التذكير واسمح بإشعارات التطبيق أولًا");
         using var intent = new Intent(Context, typeof(SalawatReceiver)); intent.PutExtra("at", DateTimeOffset.UtcNow.AddSeconds(10).ToUnixTimeMilliseconds()); intent.PutExtra("test", true); intent.PutExtra("generation", Preferences.Get("salawat.generation", ""));
         using var pending = Pending(1, intent); Schedule(intent.GetLongExtra("at", 0), pending);
     }

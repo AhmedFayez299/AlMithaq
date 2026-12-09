@@ -11,10 +11,9 @@ public sealed class AdhanSettingsView : VerticalStackLayout
     private bool _sync;
     public AdhanSettingsView()
     {
-        Spacing = 10;
+        Spacing = 10; SemanticProperties.SetDescription(_enabled, "تفعيل الأذان");
         var title = Ui.Label("الأذان والتنبيهات", 16, true);
-        var enableRow = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) } };
-        enableRow.Add(title); enableRow.Add(_enabled, 1);
+        var enableRow = Ui.SwitchRow(title, _enabled);
         Ui.ThemeProperty(_status, Label.TextColorProperty, "AppMuted");
         var voices = new VerticalStackLayout { Spacing = 6 };
         voices.Add(Ui.Label("اختر صوت الأذان", 13, true));
@@ -92,15 +91,21 @@ public sealed class AdhanSettingsView : VerticalStackLayout
 
         Refresh();
     }
-    public void Refresh() { _sync = true; try { _enabled.IsToggled = AdhanSettings.Enabled; _status.Text = AdhanCoordinator.Status;
+    public void Refresh() { _sync = true; try { _enabled.IsToggled = AdhanSettings.Enabled;
+#if ANDROID || IOS
+        _enabled.IsToggled = AdhanSettings.Enabled && AlMithaq.Features.PrayerTimes.Services.ReminderAccess.State.Ready;
+#endif
+        _status.Text = AdhanCoordinator.Status;
+        if (new LocationService().Saved() is { } location)
+            _status.Text += "\nالمصدر: " + PrayerService.SourceDescription(location.Location);
         foreach (var voice in _voices)
         {
             var selected = voice.Index == AdhanSettings.Voice;
             voice.Check.Text = "\uf058";
             voice.Check.IsVisible = selected;
             voice.Circle.IsVisible = !selected;
-            voice.Check.TextColor = selected ? Ui.Green : Ui.Gold;
-            Ui.ThemeProperty(voice.Card, Border.BackgroundColorProperty, selected ? "AppSoft" : "AppCard");
+            Ui.ThemeProperty(voice.Check, Label.TextColorProperty, "AppAccent");
+            Ui.ThemeProperty(voice.Card, Border.BackgroundColorProperty, selected ? "HomeSelected" : "AppCard");
             voice.Card.Stroke = new SolidColorBrush(selected ? Ui.Green : Ui.Gold.WithAlpha(.45f));
             voice.Card.StrokeThickness = .7;
         } } finally { _sync = false; } }

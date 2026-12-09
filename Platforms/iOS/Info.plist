@@ -27,5 +27,8 @@
 	<true/>
 	<key>XSAppIconAssets</key>
 	<string>Assets.xcassets/mithaqmark.appiconset</string>
-<key>NSLocationWhenInUseUsageDescription</key><string>نستخدم موقعك على الجهاز لحساب مواقيت الصلاة واتجاه القبلة.</string></dict>
+<key>NSLocationWhenInUseUsageDescription</key><string>نستخدم موقعك على الجهاز لحساب مواقيت الصلاة واتجاه القبلة.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>نستخدم الميكروفون عند اختيارك تسجيل تسميعك للقرآن، لتستمع إلى تسجيلك وتراجع حفظك. يُحفظ الصوت على جهازك ولا يُرفع إلى الإنترنت.</string>
+</dict>
 </plist>

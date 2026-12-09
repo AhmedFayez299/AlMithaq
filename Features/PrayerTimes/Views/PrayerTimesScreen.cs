@@ -1,4 +1,4 @@
-using AlMithaq.Core.Abstractions;
+﻿using AlMithaq.Core.Abstractions;
 using AlMithaq.Features.PrayerTimes.Services;
 using AlMithaq.Shared.Controls;
 using System.Globalization;
@@ -19,6 +19,7 @@ public partial class PrayerTimesPage : ContentPage
     private readonly List<(string Name, Border Card, Label Time)> _prayerRows = [];
     private string? _paintedNext;
     private bool _updating, _active;
+    private int _renderVersion;
     private Border? _hero;
     private Grid? _dayRow;
     private CancellationTokenSource? _cancel;
@@ -43,14 +44,16 @@ public partial class PrayerTimesPage : ContentPage
         var dateTitle = Ui.Label("مواقيت اليوم",14,true); dateTitle.VerticalOptions = LayoutOptions.Center; dateRow.Add(dateTitle); dateRow.Add(_date,1);
         _times.Spacing = 6;
         var settings = Ui.AsyncButton("إعدادات الأذان وطريقة الحساب",()=>_navigator.GoToAsync("settings"),true);
-        var note = Ui.Label("المواقيت حسب موقعك وتوقيت الهاتف. يمكنك ضبط طريقة الحساب والتصحيح من الإعدادات.",11); Ui.ThemeProperty(note,Label.TextColorProperty,"AppMuted");
+        var note = Ui.Label("المواقيت حسب موقعك والتوقيت المحلي للموقع. يمكنك ضبط طريقة الحساب والتصحيح من الإعدادات.",11); Ui.ThemeProperty(note,Label.TextColorProperty,"AppMuted");
         var content = Ui.Stack(ScreenDesign.Intro("على موعد مع الصلاة","مواقيت يومك، حسب موقعك", "\uf017"),hero,ScreenDesign.Surface(locationRow,new Thickness(12,8)),dateRow,_times,settings,note);
         content.Spacing = 9; content.Padding = new Thickness(16,12,16,24); Content = new ScrollView { Content = content };
         _date.DateSelected += (_, _) => Render();
     }
     protected override void OnAppearing()
     {
-        base.OnAppearing(); _active = true; _cancel = new(); _location = _locations.Saved(); Render();
+        base.OnAppearing(); _active = true; _cancel = new(); _location = _locations.Saved();
+        if (_location is { } saved) _date.Date = PrayerService.Now(saved.Location).Date;
+        Render();
         _timer = Dispatcher.CreateTimer(); _timer.Interval = TimeSpan.FromSeconds(1); _timer.Tick += Tick; _timer.Start();
     }
     protected override void OnDisappearing() { _active = false; _cancel?.Cancel(); _cancel?.Dispose(); _cancel = null; if (_timer is not null) { _timer.Stop(); _timer.Tick -= Tick; _timer = null; } base.OnDisappearing(); }
@@ -58,19 +61,23 @@ public partial class PrayerTimesPage : ContentPage
     private async Task RefreshAsync()
     {
         var token = _cancel?.Token ?? default; _status.Text = "جارٍ تحديد الموقع…";
-        try { var location = await _locations.AcquireAsync(token); if (token.IsCancellationRequested) return; _location = location; Render(); }
+        try { var location = await _locations.AcquireAsync(token); if (token.IsCancellationRequested) return; _location = location; _date.Date = PrayerService.Now(location.Location).Date; Render(); }
         catch (OperationCanceledException) { }
         catch (Exception ex) { _status.Text = ex.Message + " — أدخل الموقع يدويًا من الإعدادات إن لزم."; }
     }
-    private void Render()
+    private async void Render()
     {
         if (_hero is not null) _hero.IsVisible = _location is not null;
         if (_dayRow is not null) _dayRow.IsVisible = _location is not null;
         _times.Clear(); _badges.Clear(); _prayerRows.Clear(); _paintedNext = null; if (_location is null) { _status.Text = "اضغط «تحديد موقعي» أو أدخل الموقع يدويًا من الإعدادات";  return; }
         try
         {
-            _status.Text = $"{_location.Description}\n{PrayerSettings.Methods[PrayerSettings.MethodIndex].Name}";
-            foreach (var prayer in _prayers.GetDay(_location.Location, _date.Date ?? DateTime.Today))
+            var version = ++_renderVersion; var location = _location; var date = _date.Date ?? DateTime.Today;
+            _status.Text = "جارٍ تجهيز المواقيت…";
+            await PrayerService.PrepareAsync(location.Location, date, 1, _cancel?.Token ?? default);
+            if (!_active || version != _renderVersion || !ReferenceEquals(location, _location)) return;
+            _status.Text = $"{location.Description}\n{PrayerService.SourceDescription(location.Location)}\n{PrayerService.Zone(location.Location).Id}";
+            foreach (var prayer in _prayers.GetDay(location.Location, date))
             {
                 var symbol = Ui.Label(prayer.Name switch { "الفجر" => "\uf186", "الشروق" => "\uf185", "الظهر" => "\uf185", "العصر" => "\uf0c2", "المغرب" => "\uf042", _ => "\uf186" },17);
                 symbol.FontFamily = "FontIconSolid"; symbol.TextColor = Ui.Gold; symbol.VerticalTextAlignment = TextAlignment.Center; symbol.HorizontalTextAlignment = TextAlignment.Center;
@@ -85,15 +92,19 @@ public partial class PrayerTimesPage : ContentPage
             }
             UpdateNext();
         }
-        catch (Exception ex) { _status.Text = ex.Message; }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { _status.Text = "تعذّر تحميل المواقيت. حدّث الجدول أو راجع طريقة الحساب من الإعدادات."; System.Diagnostics.Debug.WriteLine(ex); }
     }
     private async void UpdateNext()
     {
         if (_location is null || _updating || !_active) return;
         _updating = true;
         try { var location = _location; var next = await _prayers.GetNextPrayer(location.Location); if (!_active || !ReferenceEquals(location, _location)) return;
-            var seconds = Math.Max(0, (long)(next.Time - DateTime.Now).TotalSeconds);
-            _next.Text = $"{next.Name} · {next.Time.ToString("hh:mm tt", new CultureInfo("ar-EG"))}";
+            var now = PrayerService.Now(location.Location);
+            var seconds = Math.Max(0, (long)(next.Time - now).TotalSeconds);
+            var dayLabel = next.Time.Date > now.Date ? " · غدًا" : "";
+            _next.FontSize = 24;
+            _next.Text = $"{next.Name}{dayLabel}\n{next.Time.ToString("hh:mm tt", new CultureInfo("ar-EG"))}";
             _countdown.Text = $"متبقي {seconds / 3600:D2}:{seconds / 60 % 60:D2}:{seconds % 60:D2}";
             foreach (var pair in _badges) pair.Value.IsVisible = pair.Key == next.Name && (_date.Date ?? DateTime.Today).Date == next.Time.Date;
             var active = (_date.Date ?? DateTime.Today).Date == next.Time.Date ? next.Name : "";
@@ -102,7 +113,8 @@ public partial class PrayerTimesPage : ContentPage
                 foreach (var row in _prayerRows) Ui.ThemeProperty(row.Card,Border.BackgroundColorProperty,row.Name == active ? "AppSoft" : "AppCard");
                 _paintedNext = active;
             } }
-        catch (Exception ex) { _next.Text = "تعذر حساب الصلاة القادمة"; System.Diagnostics.Debug.WriteLine(ex); }
+        catch (AlMithaq.Core.Logic.OfficialTimetableUnavailableException ex) { _next.FontSize = 15; _next.Text = "جدول المدينة غير متاح"; _countdown.Text = "حدّث الجدول أو اختر حساب GPS من الإعدادات"; _status.Text = ex.Message; }
+        catch (Exception ex) { _next.FontSize = 15; _next.Text = "تعذّر تحميل المواقيت"; _countdown.Text = "حدّث الجدول من الإعدادات"; System.Diagnostics.Debug.WriteLine(ex); }
         finally { _updating = false; }
     }
 }

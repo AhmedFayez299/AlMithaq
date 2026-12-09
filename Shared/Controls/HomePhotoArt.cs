@@ -14,7 +14,7 @@ public sealed class HomePhotoArt : GraphicsView, IDrawable
     }
     private static async Task<Microsoft.Maui.Graphics.IImage> LoadAsync()
     {
-        using var stream = await FileSystem.OpenAppPackageFileAsync("home_prayer.png").ConfigureAwait(false);
+        using var stream = await FileSystem.OpenAppPackageFileAsync(HomeArtworkAssets.Name("home_prayer.png")).ConfigureAwait(false);
         return PlatformImage.FromStream(stream);
     }
     public void Draw(ICanvas canvas, RectF bounds)

@@ -1,4 +1,4 @@
-#if IOS
+﻿#if IOS
 using AlMithaq.Core.Abstractions;
 
 namespace AlMithaq;
@@ -32,6 +32,11 @@ public sealed class AppNavigator(IServiceProvider services) : IAppNavigator, IDi
             "home" => services.GetRequiredService<HomePage>(), "quran" => services.GetRequiredService<QuranPage>(),
             "guide" => new GuidePage(), "qiyam" => services.GetRequiredService<QiyamPage>(),
             "khatmah" => services.GetRequiredService<KhatmahPage>(), "hifz" => services.GetRequiredService<MemorizationPage>(),
+            "hadith" => services.GetRequiredService<AlMithaq.Features.Hadith.HadithPage>(),
+                "sunnah" => new AlMithaq.Features.Sunnah.SunnahPage(this),
+                "kinship" => new AlMithaq.Features.Kinship.KinshipPage(this),
+                "mosques" => new AlMithaq.Features.Mosques.MosquesPage(),
+                "achievements" => new AchievementsPage(this, services.GetRequiredService<AlMithaq.Features.Azkar.Services.AzkarRepository>()),
             "azkar" => services.GetRequiredService<AzkarPage>(), "prayer" => services.GetRequiredService<PrayerTimesPage>(),
             "qibla" => services.GetRequiredService<QiblaPage>(), "tasbeeh" => services.GetRequiredService<TasbeehPage>(),
             "settings" => services.GetRequiredService<SettingsPage>(), "sources" => services.GetRequiredService<SourcesPage>(),
@@ -53,6 +58,7 @@ public sealed class AppNavigator(IServiceProvider services) : IAppNavigator, IDi
             route = route?.Trim('/') ?? _history.Back();
             await _host.CloseMenuAsync();
             var page = Resolve(route);
+            if(page is AlMithaq.Features.Kinship.KinshipPage kinship)kinship.ApplyRequest();
             if (page is QuranPage reader)
             {
                 if (_host.CurrentPage != page) reader.PrepareSectionEntry();
@@ -61,7 +67,11 @@ public sealed class AppNavigator(IServiceProvider services) : IAppNavigator, IDi
             if (_host.CurrentPage != page)
             {
                 if (_host.Navigation.NavigationStack.Contains(page))
-                    await _host.PopToRootAsync(false);
+                    {
+                        if (_host.CurrentPage is AlMithaq.Features.Hadith.HadithDetailPage)
+                        { while (_host.CurrentPage != page && _host.Navigation.NavigationStack.Count > 1) await _host.PopAsync(false); }
+                        else await _host.PopToRootAsync(false);
+                    }
                 else
                 {
                     await _host.PushAsync(page, false);

@@ -36,15 +36,30 @@ public static class MemorizationStore
     private const string Key = "quran.memorization.v1";
     public static List<MemorizationPlan> Load()
     {
-        try { return (JsonSerializer.Deserialize<List<MemorizationPlan>>(Preferences.Get(Key, "[]")) ?? []).Where(p => p.IsValid).DistinctBy(p => p.Id).ToList(); }
+        try { return (JsonSerializer.Deserialize<List<MemorizationPlan>>(Preferences.Get(Key, "[]")) ?? []).Where(p => p.IsValid).Select(p => p.WithDifficultAyahs(p.DifficultAyahs)).DistinctBy(p => p.Id).ToList(); }
         catch (JsonException) { return []; }
     }
     public static void Save(MemorizationPlan item)
     {
         if (!item.IsValid) throw new ArgumentOutOfRangeException(nameof(item));
+        item = item.WithDifficultAyahs(item.DifficultAyahs);
         var items = Load(); items.RemoveAll(p => p.Id == item.Id); items.Add(item);
         Preferences.Set(Key, JsonSerializer.Serialize(items));
+        if (item.LastReviewedOn == DateOnly.FromDateTime(DateTime.Today))
+        {
+            var historyKey = $"achievements.reviews.{item.LastReviewedOn:yyyyMMdd}";
+            var ids = Preferences.Get(historyKey, "").Split('|', StringSplitOptions.RemoveEmptyEntries).Append(item.Id).Distinct();
+            Preferences.Set(historyKey, string.Join('|', ids));
+        }
     }
     public static void Remove(string id) => Preferences.Set(Key, JsonSerializer.Serialize(Load().Where(p => p.Id != id).ToList()));
+    public static void SetDifficultAyahs(string id, IEnumerable<int> ayahs)
+    {
+        var items = Load(); var index = items.FindIndex(p => p.Id == id);
+        if (index < 0) return;
+        items[index] = items[index].WithDifficultAyahs(ayahs);
+        // Marking a verse is not a completed review and must not advance achievements.
+        Preferences.Set(Key, JsonSerializer.Serialize(items));
+    }
     public static void RequestAudio(PracticeRequest request) => Preferences.Set("quran.practice.request", JsonSerializer.Serialize(request));
 }

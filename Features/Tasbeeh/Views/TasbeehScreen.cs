@@ -50,7 +50,7 @@ public partial class TasbeehPage : ContentPage
         var stats = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Star) }, ColumnSpacing = 10 };
         Border Stat(string caption, Label value) { value.HorizontalTextAlignment = TextAlignment.Center; var label = Ui.Label(caption, 11); label.HorizontalTextAlignment = TextAlignment.Center; Ui.ThemeProperty(label, Label.TextColorProperty, "AppMuted"); var card = ScreenDesign.Surface(Ui.Stack(value, label)); card.Padding = 10; return card; }
         stats.Add(Stat("تسبيحات اليوم", _today)); stats.Add(Stat("الإجمالي المسجل", _total), 1);
-        var hapticsRow = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) } }; var hapticsLabel = Ui.Label("اهتزاز مع التسبيح وعند إتمام الهدف", 12); hapticsLabel.VerticalOptions = LayoutOptions.Center; hapticsRow.Add(hapticsLabel); hapticsRow.Add(_haptics, 1);
+        var hapticsRow = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) } }; var hapticsLabel = Ui.Label("اهتزاز مع التسبيح وعند إتمام الهدف", 12); hapticsLabel.VerticalOptions = LayoutOptions.Center; hapticsRow.Add(hapticsLabel); hapticsRow.Add(_haptics, 1); _haptics.VerticalOptions = LayoutOptions.Center;
         var note = Ui.Label("الهدف لتنظيم وردك، وليس عددًا مأثورًا لكل ذكر. يُحفظ العداد تلقائيًا على جهازك.", 10); Ui.ThemeProperty(note, Label.TextColorProperty, "AppMuted");
         var dhikrCards = new FlexLayout { Direction = Microsoft.Maui.Layouts.FlexDirection.Row,Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap,JustifyContent = Microsoft.Maui.Layouts.FlexJustify.Center };
         for (var i=0;i<_dhikr.ItemsSource!.Count;i++)
@@ -75,14 +75,12 @@ public partial class TasbeehPage : ContentPage
         _selectedDhikr.Text = _dhikr.SelectedItem?.ToString();
         for (var i=0;i<_dhikrChoices.Count;i++)
         {
-            if (i==_dhikr.SelectedIndex) { _dhikrChoices[i].BackgroundColor=Color.FromArgb("#124A3B"); _dhikrChoices[i].TextColor=Colors.White; }
-            else { Ui.ThemeProperty(_dhikrChoices[i],Button.BackgroundColorProperty,"AppSoft"); Ui.ThemeProperty(_dhikrChoices[i],Button.TextColorProperty,"AppInk"); }
+            Ui.StyleChoice(_dhikrChoices[i], i==_dhikr.SelectedIndex, "AppSoft");
         }
         _dial.Value = _value; _dial.Goal = _goal; _dialView.Invalidate();
         foreach (var choice in _goalChoices)
         {
-            if (choice.Key == _goal) { choice.Value.BackgroundColor = Ui.Green; choice.Value.TextColor = Colors.White; }
-            else { Ui.ThemeProperty(choice.Value,Button.BackgroundColorProperty,"AppSoft"); Ui.ThemeProperty(choice.Value,Button.TextColorProperty,"AppInk"); }
+            Ui.StyleChoice(choice.Value, choice.Key == _goal, "AppSoft");
         }
         _count.Text = _value.ToString(); _progress.Progress = Math.Min(1, _value / (double)Math.Max(1, _goal));
         _goalText.Text = _value >= _goal ? $"اكتمل هدفك ({_goal}) — يمكنك الاستمرار" : $"الهدف {_goal} · المتبقي {_goal - _value}";

@@ -1,9 +1,28 @@
-using Microsoft.Maui.Handlers;
+﻿using Microsoft.Maui.Handlers;
 namespace AlMithaq;
 public static class ControlMappings
 {
+#if ANDROID
+        private static void AlignSearchText(Android.Views.View view)
+        {
+            if (view is Android.Widget.EditText input)
+            {
+                input.Gravity = Android.Views.GravityFlags.Right | Android.Views.GravityFlags.CenterVertical;
+                input.TextAlignment = Android.Views.TextAlignment.Gravity;
+                input.TextDirection = Android.Views.TextDirection.FirstStrongRtl;
+            }
+            if (view is Android.Views.ViewGroup group)
+                for (var i = 0; i < group.ChildCount; i++)
+                    if (group.GetChildAt(i) is { } child) AlignSearchText(child);
+        }
+#endif
         public static void ControlsBackground()
         {
+            foreach(var key in new[]{"AlMithaqSwitchPalette","IsOn","ThumbColor","TrackColor","IsEnabled"})
+                SwitchHandler.Mapper.AppendToMapping(key,(handler,view)=>{
+                    if(view is Switch toggle)Shared.Controls.TogglePalette.Register(toggle);
+                });
+
 
             Microsoft.Maui.Handlers.EntryHandler.Mapper.AppendToMapping(nameof(Entry), (handler, view) =>
             {
@@ -20,6 +39,7 @@ public static class ControlMappings
             {
 #if ANDROID
                 handler.PlatformView.BackgroundTintList = Android.Content.Res.ColorStateList.ValueOf(Android.Graphics.Color.Transparent);
+                AlignSearchText(handler.PlatformView);
 #elif IOS
                 if (view is SearchBar managed)
                     AlMithaq.Shared.Controls.Ui.ThemeProperty(managed, SearchBar.BackgroundColorProperty, "AppPaper");
@@ -28,10 +48,12 @@ public static class ControlMappings
                 search.BackgroundImage = new UIKit.UIImage();
                 search.BackgroundColor = UIKit.UIColor.Clear;
                 search.SearchTextField.BackgroundColor = UIKit.UIColor.Clear;
+                search.SearchTextField.TextAlignment = UIKit.UITextAlignment.Right;
                 search.SearchTextField.BorderStyle = UIKit.UITextBorderStyle.None;
                 search.SearchTextField.Layer.BorderWidth = 0;
 #endif
             });
+
 
 
             Microsoft.Maui.Handlers.PickerHandler.Mapper.AppendToMapping(nameof(PickerHandler), (handler, view) =>

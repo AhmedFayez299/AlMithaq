@@ -38,7 +38,7 @@ public sealed class NavigationMenuItem : Border
     private static Color Palette(string key, Color fallback) => Application.Current?.Resources.TryGetValue(key, out var value) == true ? (Color)value : fallback;
     private void Render()
     {
-        BackgroundColor = _selected ? Ui.Green : Palette("AppCard",Ui.Paper);
+        BackgroundColor = _selected ? (AppAppearance.IsDark ? Palette("HomeSelected", Ui.Green) : Ui.Green) : Palette("AppCard",Ui.Paper);
         Stroke = _selected ? Ui.Gold.WithAlpha(.6f) : Palette("AppStroke",Ui.Gold).WithAlpha(.5f);
         _iconBox.BackgroundColor = _selected ? Color.FromArgb("#2D8169") : Palette("AppSoft", Color.FromArgb("#E8EEE5"));
         _title.TextColor = _selected ? Colors.White : Ui.Ink;

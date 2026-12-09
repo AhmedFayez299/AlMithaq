@@ -25,8 +25,25 @@ public static class Ui
     }
     public static readonly Color Green = Color.FromArgb("#176B57");
     public static readonly Color Gold = Color.FromArgb("#B28A43");
+    public static void StyleChoice(Button button, bool selected, string normalFill = "AppSoft")
+    {
+        ThemeProperty(button, Microsoft.Maui.Controls.Button.BackgroundColorProperty, selected ? "AppChoiceFill" : normalFill);
+        ThemeProperty(button, Microsoft.Maui.Controls.Button.TextColorProperty, selected ? "AppChoiceInk" : "AppInk");
+    }
+
     public static Color Ink => Application.Current?.Resources.TryGetValue("AppInk", out var value) == true ? (Color)value : Color.FromArgb("#173C34");
     public static Color Paper => Application.Current?.Resources.TryGetValue("AppPaper", out var value) == true ? (Color)value : Color.FromArgb("#F8F5ED");
+    public static View SearchEmptyView(string text, double size = 13)
+    {
+        var label = Label(text, size);
+        label.FlowDirection = FlowDirection.LeftToRight;
+        label.HorizontalTextAlignment = TextAlignment.End;
+        label.HorizontalOptions = LayoutOptions.Fill;
+        var body = new Grid { Padding = new Thickness(12, 8), VerticalOptions = LayoutOptions.Start };
+        body.Add(label);
+        // A native CollectionView empty container needs an explicit layout root.
+        return new ContentView { Content = body, HorizontalOptions = LayoutOptions.Fill };
+    }
     public static Label Label(string text, double size = 16, bool bold = false)
     {
         var label = new Label {
@@ -106,6 +123,21 @@ public static class Ui
         foreach (var view in views) row.Add(view);
         return row;
     }
+    public static Grid SwitchRow(Label label, Switch toggle)
+    {
+        label.VerticalOptions = LayoutOptions.Center;
+        toggle.VerticalOptions = LayoutOptions.Center;
+        var row = new Grid
+        {
+            FlowDirection = FlowDirection.RightToLeft,
+            ColumnSpacing = 10,
+            MinimumHeightRequest = 44,
+            ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) }
+        };
+        row.Add(label);
+        row.Add(toggle, 1);
+        return row;
+    }
     public static Button ThemeToggle()
     {
         var button = Icon("\uf186", "تغيير المظهر", () => { AppAppearance.Apply(AppAppearance.IsDark ? 1 : 2); return Task.CompletedTask; });
@@ -120,6 +152,14 @@ public static class Ui
             SemanticProperties.SetDescription(view, description); ToolTipProperties.SetText(view, description);
         };
         AppAppearance.Changed += update; update(); return button;
+    }
+    public static Border SearchField(SearchBar search)
+    {
+        if(search.Parent is Border existing && existing.ClassId=="search-field-frame")return existing;
+        var frame=new Border{ClassId="search-field-frame",Content=search,Padding=new Thickness(3,1),StrokeThickness=.8,StrokeShape=new Microsoft.Maui.Controls.Shapes.RoundRectangle{CornerRadius=12}};
+        ThemeProperty(frame,Border.StrokeProperty,"AppStrokeBrush");ThemeProperty(frame,Border.BackgroundColorProperty,"AppCard");
+        frame.SetBinding(VisualElement.IsVisibleProperty,new Binding(nameof(VisualElement.IsVisible),source:search));
+        return frame;
     }
     public static void Page(ContentPage page, string title, bool nativeHeader = true)
     {
@@ -172,3 +212,4 @@ public static class Ui
         return page.Window?.Page is AppShell shell ? shell.GoBackAsync() : Task.CompletedTask;
     }
 }
+

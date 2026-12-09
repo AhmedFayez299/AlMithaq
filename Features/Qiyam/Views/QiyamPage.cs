@@ -83,25 +83,44 @@ public sealed class QiyamPage : ContentPage
             if (DailyWirdStore.Load() is { } wird) Preferences.Set("quran.wird-page.request", wird.StartPage); else Preferences.Set("quran.resume.request", true);
             await _navigator.GoToAsync("quran");
         }); read.FontSize = 13;
-        var body = Ui.Stack(hero, Ui.Label("ليلة تبدأ مغرب هذا اليوم", 13), _date,
-            Ui.Card(Ui.Stack(_countdown, timeRow, _status, location)),
-            Ui.Card(Ui.Stack(Ui.Label("وردي الشخصي لليلة", 15, true), _count, _goalText, _progress, counts, witrRow, _done, Ui.Label("هدف شخصي للركعات دون الوتر، وليس عددًا لازمًا. الإتمام يُسجل بتأكيدك. يمكنك اختيار ليلة سابقة لتسجيلها لاحقًا.", 12), Ui.Label("هدف الركعات دون الوتر",13,true), goalRow, read)),
-            Ui.Card(Ui.Stack(Row("تذكير قيام الليل", _reminder), Ui.Label("موعد التذكير",13,true), _lead, _reminderStatus, test)),
-            Ui.Label("أدعية نبوية", 15, true), _duas,
-            Ui.Card(Ui.Stack(Ui.Label("وقت القيام ومصدر الحساب", 15, true), Ui.Label("صلاة الليل من بعد العشاء إلى الفجر. ويُحسب الثلث الأخير من المدة بين المغرب والفجر. المواقيت حسب الموقع وطريقة الحساب المختارة في إعدادات الصلاة.", 13),
-                Ui.AsyncButton("وقت صلاة الليل · الأزهر", () => Browser.Default.OpenAsync("https://azhar.eg/fatwacenter/fatwa/ebadat/ArtMID/7985/ArticleID/47277/صلاةُ-الليل"), true),
-                Ui.AsyncButton("حساب الثلث الأخير · دار الإفتاء", () => Browser.Default.OpenAsync("https://www.dar-alifta.org/en/fatwa/details/7920/which-hour-coincides-with-the-last-third-of-the-night-so-as-to-perform-the-night"), true))));
-        body.Padding = new Thickness(16, 12, 16, 24); body.Spacing = 7;
+        foreach (var button in new[] { _add, _undo, _done, saveGoal, read, location, test }) { button.FontSize = 12; button.MinimumHeightRequest = 40; button.HeightRequest = 40; button.Padding = new Thickness(10, 4); }
+        _add.Text = "+ ركعتان"; _undo.Text = "− تراجع";
+        var night = Ui.Stack(_countdown, timeRow, _status); night.Spacing = 8;
+        var prayer = Ui.Stack(Ui.Label("صلاتك هذه الليلة", 16, true), _count, _goalText, _progress, counts, witrRow, _done, read); prayer.Spacing = 8;
+        var settings = Ui.Stack(Ui.Label("هدف الركعات دون الوتر", 13, true), goalRow,
+            Ui.Label("هدف شخصي يناسب قدرتك، ويمكنك تغييره في أي وقت.", 11), Row("تذكير قيام الليل", _reminder), _lead, _reminderStatus, test, location);
+        settings.Spacing = 8; settings.IsVisible = false;
+        var supplications = Ui.Stack(Ui.Label("أدعية نبوية", 15, true), _duas,
+            Ui.Label("صلاة الليل بعد العشاء إلى الفجر. يُحسب الثلث الأخير من المغرب إلى الفجر وفق موقعك وإعدادات المواقيت.", 12),
+            Ui.AsyncButton("مصدر حساب الثلث الأخير · دار الإفتاء", () => Browser.Default.OpenAsync("https://www.dar-alifta.org/en/fatwa/details/7920/which-hour-coincides-with-the-last-third-of-the-night-so-as-to-perform-the-night"), true));
+        supplications.IsVisible = false;
+        var panels = new[] { prayer, settings, supplications }; var tabNames = new[] { "صلاتي", "خطتي والتنبيه", "الدعاء" }; var tabs = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Star), new(GridLength.Star) }, ColumnSpacing = 6 };
+        var tabButtons = new List<Button>();
+        for (var i = 0; i < panels.Length; i++)
+        {
+            var index = i; var button = Ui.Button(tabNames[i], () => { for (var j = 0; j < panels.Length; j++) { panels[j].IsVisible = j == index; Ui.StyleChoice(tabButtons[j], j == index); } }, true);
+            button.FontSize = 12; button.Padding = 4; button.HeightRequest = 40; button.MinimumHeightRequest = 40; tabButtons.Add(button); tabs.Add(button, i);
+        }
+        Ui.StyleChoice(tabButtons[0], true);
+        var body = Ui.Stack(hero, _date, Ui.Card(night), tabs, Ui.Card(prayer), settings, supplications);
+        var prayerCard = (Border)body.Children[4]; prayerCard.SetBinding(IsVisibleProperty, new Binding(nameof(IsVisible), source: prayer));
+        body.Padding = new Thickness(12, 10, 12, 20); body.Spacing = 10;
         var host = new Grid { ClassId = "choice-host" }; host.Add(new ScrollView { Content = body }); Content = host;
         _date.SelectedIndexChanged += (_, _) => { if (!_sync) RefreshWindow(); };
     }
-    private static Grid Row(string title, View control)
+    private static Grid Row(string title, Switch control)
     {
-        var row = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) } }; var label = Ui.Label(title, 13); label.VerticalOptions = LayoutOptions.Center; row.Add(label); row.Add(control, 1); return row;
+        return Ui.SwitchRow(Ui.Label(title, 13), control);
     }
     protected override async void OnAppearing()
     {
         base.OnAppearing(); _active = true; _cancel = new(); AppAppearance.Changed += RefreshArt;
+        if (_locations.Saved() is { } saved)
+        {
+            try { await PrayerService.PrepareAsync(saved.Location, DateTime.Today.AddDays(-1), 3, _cancel.Token); }
+            catch (OperationCanceledException) { return; }
+            if (!_active) return;
+        }
         _sync = true; _evenings = Enumerable.Range(0,31).Select(n=>DateTime.Today.AddDays(-n)).ToArray(); _date.ItemsSource = _evenings.Select((d,i)=>i==0 ? "ليلة اليوم" : i==1 ? "ليلة أمس" : d.ToString("dddd، d MMMM",CultureInfo.GetCultureInfo("ar-EG"))).ToArray(); _date.SelectedIndex = Math.Max(0,Array.IndexOf(_evenings,QiyamService.CurrentEvening(_locations.Saved()?.Location).Date)); _reminder.IsToggled = QiyamSettings.Enabled; _lead.SelectedIndex = QiyamSettings.LeadIndex; _sync = false;
         RefreshWindow(); _timer = Dispatcher.CreateTimer(); _timer.Interval = TimeSpan.FromSeconds(1); _timer.Tick += Tick; _timer.Start();
         try
@@ -117,14 +136,21 @@ public sealed class QiyamPage : ContentPage
         if (_timer is not null) { _timer.Stop(); _timer.Tick -= Tick; _timer = null; } base.OnDisappearing();
     }
     protected override bool OnBackButtonPressed() => PopupSheet.Dismiss(this) || base.OnBackButtonPressed();
-    private void RefreshWindow()
+    private async void RefreshWindow()
     {
         _window = null;
         try
         {
             var location = _locations.Saved();
             if (location is null) { _status.Text = "حدد الموقع من الزر أو إعدادات التطبيق. حساب المواعيد محلي."; }
-            else { _window = QiyamService.Calculate(location.Location, Evening, _prayers); _status.Text = "مواعيد محسوبة حسب إعدادات الصلاة · " + location.Description; }
+            else
+            {
+                var evening = Evening;
+                await PrayerService.PrepareAsync(location.Location, evening, 2, _cancel?.Token ?? default);
+                if (!_active || evening != Evening) return;
+                _window = QiyamService.Calculate(location.Location, evening, _prayers);
+                _status.Text = PrayerService.SourceDescription(location.Location) + " · " + location.Description;
+            }
         }
         catch (Exception ex) { _status.Text = ex.Message; }
         for (var i = 0; i < 3; i++) _times[i].Text = _window is null ? "—" : Clock(new[] { _window.Isha, _window.LastThird, _window.Fajr }[i]);

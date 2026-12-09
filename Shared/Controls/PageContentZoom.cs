@@ -9,7 +9,8 @@ public static class PageContentZoom
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ScrollView, object> Attached = new();
     private static IEnumerable<ScrollView> MainScrollViews(Element root)
     {
-        if (root is ScrollView scroll) { yield return scroll; yield break; }
+        // Horizontal chip strips must retain their own scroll direction and measurement.
+        if (root is ScrollView scroll) { if (scroll.Orientation != ScrollOrientation.Horizontal) yield return scroll; yield break; }
         if (root is IVisualTreeElement tree)
             foreach (var child in tree.GetVisualChildren().OfType<Element>())
                 foreach (var item in MainScrollViews(child)) yield return item;
@@ -38,7 +39,7 @@ public static class PageContentZoom
             if (page.Content is Grid existing && existing.ClassId == "choice-host") host = existing;
             else
             {
-                var original = page.Content; page.Content = null; host = new Grid { ClassId = "choice-host" };
+                var original = page.Content; page.Content = null; host = new Grid { ClassId = "choice-host", SafeAreaEdges = SafeAreaEdges.None };
                 if (original is not null) host.Add(original); page.Content = host;
             }
             host.Add(reset); Grid.SetRowSpan(reset, Math.Max(1, host.RowDefinitions.Count)); Grid.SetColumnSpan(reset, Math.Max(1, host.ColumnDefinitions.Count));
@@ -153,3 +154,4 @@ internal sealed class ZoomSurface : Microsoft.Maui.Controls.Layout
         }
     }
 }
+

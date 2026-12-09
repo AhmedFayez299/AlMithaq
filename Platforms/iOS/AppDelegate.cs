@@ -47,6 +47,13 @@ public class AppDelegate : MauiUIApplicationDelegate
             {
                 try
                 {
+                    if(kind?.StartsWith("kinship_")==true)
+                    {
+                        Preferences.Set("kinship.category.request",kind[(kind.LastIndexOf('_')+1)..]);
+                        Preferences.Set("kinship.relative.request",kind.EndsWith("_relatives")?kind[8..kind.LastIndexOf('_')]:"");Preferences.Set("kinship.notification-open",true);
+                        if(Microsoft.Maui.Controls.Application.Current?.Windows.FirstOrDefault()?.Page is AppShell kinshipShell)await kinshipShell.OpenKinshipAsync();
+                        return;
+                    }
                     if (kind is not ("adhan" or "wird" or "qiyam" or "salawat")) return;
                     if (Microsoft.Maui.Controls.Application.Current?.Windows.FirstOrDefault()?.Page is AppShell shell)
                     {

@@ -24,9 +24,9 @@ public static class QiyamService
     {
         service ??= new PrayerService(); evening = evening.Date;
         var day = service.GetDay(location, evening); var tomorrow = service.GetDay(location, evening.AddDays(1));
-        var window = new QiyamWindow(QiyamWindow.Instant(day.First(p => p.Name == "المغرب").Time, TimeZoneInfo.Local),
-            QiyamWindow.Instant(day.First(p => p.Name == "العشاء").Time, TimeZoneInfo.Local),
-            QiyamWindow.Instant(tomorrow.First(p => p.Name == "الفجر").Time, TimeZoneInfo.Local));
+        var window = new QiyamWindow(QiyamWindow.Instant(day.First(p => p.Name == "المغرب").Time, PrayerService.Zone(location)),
+            QiyamWindow.Instant(day.First(p => p.Name == "العشاء").Time, PrayerService.Zone(location)),
+            QiyamWindow.Instant(tomorrow.First(p => p.Name == "الفجر").Time, PrayerService.Zone(location)));
         if (!window.IsValid) throw new InvalidOperationException("تعذر حساب وقت الليل لهذا الموقع. راجع إعدادات المواقيت.");
         return window;
     }
@@ -34,6 +34,7 @@ public static class QiyamService
     {
         var date = DateTime.Today;
         if (location is null) return date;
+        date = PrayerService.Now(location).Date;
         try { return DateTimeOffset.Now < Calculate(location, date.AddDays(-1)).Fajr ? date.AddDays(-1) : date; }
         catch { return date; }
     }

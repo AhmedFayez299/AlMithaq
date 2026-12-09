@@ -1,4 +1,4 @@
-﻿using AlMithaq.Core.Logic;
+using AlMithaq.Core.Logic;
 using AlMithaq.Core.Models;
 using Batoulapps.Adhan;
 using System.Text.Json;
@@ -56,6 +56,18 @@ var mergedMarks = BookmarkMerge.Merge(storedMarks, importedMarks);
 Check(mergedMarks.Count == 3 && mergedMarks.Any(b => b.Surah == 1 && b.Note == "keep"), "Bookmark import preserves unrelated notes and adds new verses");
 Check(mergedMarks.Single(b => b.Surah == 2).Note == "imported", "Imported note replaces existing note even with an older timestamp");
 Check(BookmarkMerge.Merge(storedMarks, importedMarks.Concat(importedMarks)).Count == 3 && mergedMarks[0].Surah == 114, "Repeated bookmark import is idempotent and sorts by saved time");
+var followReading = new ReadingFollowPolicy();
+Check(followReading.CanFollowAudio(true,true,true), "Playback follows reading before the user browses away");
+followReading.UserNavigated(true);
+Check(!followReading.CanFollowAudio(true,true,true), "Manual page navigation while listening blocks audio from replacing the reading position");
+followReading.VerseAdvanced();
+Check(followReading.CanFollowAudio(true,true,true), "The next verse boundary resumes following after manual browsing");
+Check(!followReading.CanFollowAudio(true,true,false), "A verse boundary never overrides disabled follow");
+followReading.PlaybackRequested();
+Check(followReading.CanFollowAudio(true,true,true), "An explicit playback or follow request resumes audio following");
+Check(!followReading.CanFollowAudio(false,true,true)&&!followReading.CanFollowAudio(true,false,true)&&!followReading.CanFollowAudio(true,true,false), "Inactive reader, stopped audio and disabled follow cannot update reading progress");
+followReading.UserNavigated(false);
+Check(followReading.CanFollowAudio(true,true,true), "Browsing with audio stopped does not disable a later explicit listening session");
 var playbackGate = new PlaybackGate();
 var firstPlayback = playbackGate.Begin();
 Check(!playbackGate.TryComplete(firstPlayback), "Loading a source cannot advance the playlist before playback starts");
@@ -117,10 +129,10 @@ Check(invalidZakat, "Invalid gold purity is rejected rather than silently clampe
 var wirdDay = new DateOnly(2026, 11, 4);
 var wird = new DailyWird(10, 5);
 Check(wird.IsValid && wird.EndPage == 14 && !wird.IsComplete(wirdDay), "Personal wird uses an inclusive printed-page range");
-Check(wird.ForDate(wirdDay.AddDays(4)) == wird, "Missing days does not skip unread pages");
+Check(wird.ForDate(wirdDay.AddDays(4)) == wird with { AssignedOn = wirdDay.AddDays(4) }, "Missing days does not skip unread pages while legacy plans receive an assignment date");
 var completedWird = wird.Complete(wirdDay);
 Check(completedWird.IsComplete(wirdDay) && completedWird.Complete(wirdDay) == completedWird, "Wird completion is explicit and idempotent on the same day");
-Check(completedWird.ForDate(wirdDay.AddDays(1)) == new DailyWird(15, 5) && completedWird.ForDate(wirdDay.AddDays(10)) == new DailyWird(15, 5), "The next active day advances only one completed wird");
+Check(completedWird.ForDate(wirdDay.AddDays(1)) == new DailyWird(15, 5, AssignedOn: wirdDay.AddDays(1)) && completedWird.ForDate(wirdDay.AddDays(10)) == new DailyWird(15, 5, AssignedOn: wirdDay.AddDays(10)), "The next active day advances only one completed wird and records its assignment date");
 Check(new DailyWird(602, 5).EndPage == 604 && new DailyWird(602, 5).Complete(wirdDay).ForDate(wirdDay.AddDays(1)).StartPage == 1, "The final partial wird ends at page 604 before a new cycle");
 Check(completedWird.ForDate(wirdDay.AddDays(-1)) == completedWird && completedWird.Complete(wirdDay.AddDays(-1)) == completedWird, "Moving the clock backward cannot duplicate or regress completion");
 Check(!new DailyWird(0, 5).IsValid && !new DailyWird(1, 605).IsValid, "Personal wird rejects invalid page counts and starting pages");
@@ -159,6 +171,12 @@ Check(allPlan.IsFinished && allPlan.ReadPages == 604, "Completing all assigned d
 var memory = new MemorizationPlan(Guid.NewGuid().ToString(), 1, 1, 3, planDay, planDay);
 Check(memory.IsValid && memory.IsDue(planDay) && !memory.Memorized, "New memorization ranges are due today and are not pre-marked memorized");
 var goodMemory = memory.Review(planDay, ReviewRating.Good);
+var markedMemory = goodMemory.WithDifficultAyahs([3, 1, 3, -1, 400]);
+Check(markedMemory.DifficultAyahs.SequenceEqual(new[] { 1, 3 }) && markedMemory.NextReviewOn == goodMemory.NextReviewOn && markedMemory.Sessions == goodMemory.Sessions && markedMemory.LastRating == goodMemory.LastRating, "Marking difficulty normalizes verse bounds without changing review history or schedule");
+Check(markedMemory.Review(planDay.AddDays(1), ReviewRating.Easy).DifficultAyahs.SequenceEqual(new[] { 1, 3 }), "Self-rated mastery does not silently erase manually selected difficulty markers");
+var legacyMemory = JsonSerializer.Deserialize<MemorizationPlan>("{\"Id\":\"" + memory.Id + "\",\"Surah\":1,\"StartAyah\":1,\"EndAyah\":3,\"AddedOn\":\"2026-12-01\",\"NextReviewOn\":\"2026-12-04\",\"Sessions\":7,\"Level\":2}")!;
+Check(legacyMemory.DifficultAyahs.Length == 0 && legacyMemory.Sessions == 7 && legacyMemory.Level == 2 && legacyMemory.NextReviewOn == new DateOnly(2026,12,4), "Legacy saved plans load with empty markers and preserve existing progress");
+Check((JsonSerializer.Deserialize<MemorizationPlan>(JsonSerializer.Serialize(markedMemory))!).DifficultAyahs.SequenceEqual(new[] { 1, 3 }) && markedMemory.WithDifficultAyahs(null).DifficultAyahs.Length == 0, "Difficulty markers survive JSON round trip and can be explicitly cleared");
 Check(goodMemory.NextReviewOn == planDay.AddDays(1) && goodMemory.Level == 1 && goodMemory.Review(planDay, ReviewRating.Easy) == goodMemory, "First good review schedules tomorrow without duplicate same-day advancement");
 var secondMemory = goodMemory.Review(planDay.AddDays(1), ReviewRating.Good);
 Check(secondMemory.NextReviewOn == planDay.AddDays(4) && secondMemory.Level == 2, "Second successful review uses the three-day interval");
@@ -236,4 +254,13 @@ var tawbahRect = tawbahFrame.Elements().First();
 Check(double.Parse((string)tawbahRect.Attribute("y")!, System.Globalization.CultureInfo.InvariantCulture) + double.Parse((string)tawbahRect.Attribute("height")!, System.Globalization.CultureInfo.InvariantCulture) <= 39, "At-Tawbah frame stays clear of the first verse despite the absent basmala");
 Check(tawbahFrame.Elements().Count(e => e.Name.LocalName == "rect") == 2 && tawbahFrame.Elements().Count(e => (string?)e.Attribute("class") == "surah-spray") == 2, "Arabesque heading has two closed borders and complete botanical panels on both sides");
 Check(darkMarkup.Contains("--surah-ornament:#bdad78") && darkMarkup.Contains("--surah-ornament:#24735e"), "Arabesque colors adapt to both night and daylight palettes");
+
+
+Check(new ReminderPermissionState(false, false, true, true).NeedsAttention, "Restored reminder choices require a visible warning when system permissions are absent");
+Check(new ReminderPermissionState(false, true, true, false).NeedsAttention, "Adhan detects blocked notifications independently of exact alarm permission");
+Check(new ReminderPermissionState(true, false, false, true).NeedsAttention, "Saved salawat audio reminders detect missing exact alarm access");
+Check(!new ReminderPermissionState(true, true, true, true).NeedsAttention, "Fully permitted reminders do not display a recovery warning");
+Check(!new ReminderPermissionState(false, false, false, false).NeedsAttention, "A user without saved reminder choices has no restoration-specific warning");
+
+Check(!new ReminderPermissionState(false, false, false, false).Ready, "Home setup stays incomplete until both notification and exact-alarm permissions are allowed");
 Console.WriteLine($"ALL {passed} CHECKS PASSED");

@@ -44,7 +44,7 @@ public partial class MainActivity
     protected override void OnPause()
     {
         _foreground = false;
-        base.OnPause();
+        AlMithaq.Shared.Controls.ExitSnackbar.Reset(); base.OnPause();
     }
 
     private bool ShowPlayUpdate()
@@ -117,3 +117,4 @@ public partial class MainActivity
         public void OnComplete(global::Android.Gms.Tasks.Task task) => callback(task);
     }
 }
+

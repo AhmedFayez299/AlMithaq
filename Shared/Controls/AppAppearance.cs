@@ -24,12 +24,15 @@ public static class AppAppearance
             ["HomeCard"] = card,
             ["HomeStroke"] = stroke,
             ["HomeBanner"] = dark ? "#10392A" : warm ? "#FFF4DE" : "#FFF8EB",
-            ["HomeSelected"] = soft,
+            ["HomeSelected"] = dark ? "#377758" : soft,
             ["AppPaper"] = paper,
             ["AppCard"] = card,
             ["AppInk"] = dark ? "#ECF3E9" : "#193E34",
             ["AppMuted"] = dark ? "#ACC5B9" : "#61786C",
             ["AppSoft"] = soft,
+            ["AppChoiceFill"] = dark ? "#AFE2C6" : "#176B57",
+            ["AppChoiceIcon"] = dark ? "#D9B979" : "#90662B",
+            ["AppChoiceInk"] = dark ? "#102E22" : "#FFFFFF",
             ["AppStroke"] = stroke,
             ["AppAccent"] = dark ? "#8ACCB0" : "#176B57"
         };

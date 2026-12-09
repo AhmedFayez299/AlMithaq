@@ -13,6 +13,25 @@ internal static class LocalReminders
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static UNUserNotificationCenter Center => UNUserNotificationCenter.Current;
 
+    internal static string AdhanStatus
+    {
+        get
+        {
+            if (!AdhanSettings.Enabled) return "الأذان غير مفعّل";
+            var permission = Preferences.Get("adhan.ios.notification-permission", "unknown");
+            if (permission == "denied") return "اسمح بإشعارات الميثاق من إعدادات iPhone لتفعيل تنبيه الصلاة";
+            var status = "تنبيه الصلاة بمقطع قصير؛ اضغط على الإشعار لسماع الأذان الكامل.";
+            var last = Preferences.Get("adhan.coverage-end", 0L);
+            if (last > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() && new LocationService().Saved() is { } location)
+            {
+                var end = TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeMilliseconds(last), PrayerService.Zone(location.Location));
+                status += $"\nآخر موعد مجدول: {end:dd/MM/yyyy HH:mm}";
+            }
+            else if (permission == "allowed") status += "\nلا يوجد تنبيه صلاة قادم مؤكّد في التطبيق.";
+            return status;
+        }
+    }
+
     internal static async Task<bool> RequestPermissionAsync()
     {
         var result = await Center.RequestAuthorizationAsync(UNAuthorizationOptions.Alert | UNAuthorizationOptions.Sound);
@@ -24,8 +43,11 @@ internal static class LocalReminders
         await Gate.WaitAsync();
         try
         {
+            if (new LocationService().Saved() is { } saved && (AdhanSettings.Enabled || QiyamSettings.Enabled))
+                await PrayerService.PrepareAsync(saved.Location, DateTime.Today.AddDays(-1), 9);
             var pending = await Center.GetPendingNotificationRequestsAsync();
             var settings = await Center.GetNotificationSettingsAsync();
+            Preferences.Set("adhan.ios.notification-permission", settings.AuthorizationStatus == UNAuthorizationStatus.Authorized ? "allowed" : "denied");
 #if DEBUG
             // Keep only non-personal system permission state for device diagnostics.
             File.WriteAllText(Path.Combine(FileSystem.CacheDirectory, "notification-sound-status.json"),
@@ -43,14 +65,22 @@ internal static class LocalReminders
                 : [];
             var desired = reminders.Select(Id).ToHashSet(StringComparer.Ordinal);
             Center.RemovePendingNotificationRequests(existing.Where(id => !desired.Contains(id)).ToArray());
+            Preferences.Remove("adhan.coverage-end");
+            Preferences.Remove("kinship.next");
             foreach (var reminder in reminders)
-                await ScheduleAsync(Id(reminder), reminder);
+            {
+                if(await ScheduleAsync(Id(reminder),reminder))
+                {
+                    if(reminder.Kind=="adhan")Preferences.Set("adhan.coverage-end",reminder.At.ToUnixTimeMilliseconds());
+                    if(reminder.Kind.StartsWith("kinship_")&&(Preferences.Get("kinship.next",0L)==0||Preferences.Get("kinship.next",0L)>reminder.At.ToUnixTimeMilliseconds()))Preferences.Set("kinship.next",reminder.At.ToUnixTimeMilliseconds());
+                }
+            }
         }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
         finally { Gate.Release(); }
     }
 
-    private static string Id(Reminder reminder) => $"{Prefix}{reminder.Kind}.{reminder.At.ToUnixTimeSeconds()}";
+    private static string Id(Reminder reminder) => reminder.Kind=="kinship_friday_friday"?$"{Prefix}{reminder.Kind}":$"{Prefix}{reminder.Kind}.{reminder.At.ToUnixTimeSeconds()}";
 
     private static IEnumerable<Reminder> Build(DateTimeOffset now)
     {
@@ -62,7 +92,7 @@ internal static class LocalReminders
             {
                 var prayer = new PrayerService();
                 var selected = Enumerable.Range(0, 5).Where(AdhanSettings.ForPrayer).Select(i => AdhanSettings.Prayers[i]).ToHashSet();
-                foreach (var alarm in AdhanPlan.Build(local, zone, date => prayer.GetDay(location.Location, date), selected).Take(30))
+                foreach (var alarm in AdhanPlan.Build(PrayerService.Now(location.Location), PrayerService.Zone(location.Location), date => prayer.GetDay(location.Location, date), selected).Take(30))
                     yield return new("adhan", DateTimeOffset.FromUnixTimeMilliseconds(alarm.At), "حان وقت الصلاة", $"حان الآن موعد صلاة {alarm.Name}. اضغط لاستكمال الأذان داخل التطبيق.");
             }
             if (QiyamSettings.Enabled)
@@ -82,6 +112,9 @@ internal static class LocalReminders
         if (WirdReminders.Enabled && DailyWirdStore.ForReminders() is { IsValid: true } plan)
             foreach (var at in WirdReminderPlan.Build(local).Where(at => !plan.IsComplete(DateOnly.FromDateTime(at))).Take(10))
                 yield return new("wird", new DateTimeOffset(at), "لحظات مع وردك اليومي", "بقي وردك لهذا اليوم. افتح المصحف وأكمل القراءة.");
+
+        foreach(var alarm in Features.Kinship.KinshipPlan.Build(Features.Kinship.KinshipStore.Load(),DateTime.Now).Take(6))
+            yield return new("kinship_"+alarm.Id+"_"+alarm.Category,new DateTimeOffset(alarm.At),alarm.Category=="relatives"?"تذكّر قريبًا":"كلمة طيبة تصل بها أهلك","افتح قسم صلة الرحم لمراجعة موعدك أو اختيار رسالة لأهلك.");
 
         if (SalawatSettings.Enabled && SalawatSettings.Valid)
         {
@@ -112,10 +145,10 @@ internal static class LocalReminders
         return true;
     }
 
-    private static async Task ScheduleAsync(string id, Reminder reminder)
+    private static async Task<bool> ScheduleAsync(string id, Reminder reminder)
     {
         var seconds = (reminder.At - DateTimeOffset.Now).TotalSeconds;
-        if (seconds <= 0) return;
+        if (seconds <= 0) return false;
         using var content = new UNMutableNotificationContent { Title = reminder.Title, Body = reminder.Body };
         if (reminder.Kind == "adhan")
         {
@@ -132,9 +165,13 @@ internal static class LocalReminders
                 _ => UNNotificationSound.Default
             };
         }
-        using var trigger = UNTimeIntervalNotificationTrigger.CreateTrigger(Math.Max(1, seconds), false);
+        using var weekly=new Foundation.NSDateComponents{Weekday=(nint)((int)reminder.At.LocalDateTime.DayOfWeek+1),Hour=(nint)reminder.At.LocalDateTime.Hour,Minute=(nint)reminder.At.LocalDateTime.Minute};
+        using UNNotificationTrigger trigger=reminder.Kind=="kinship_friday_friday"
+            ?UNCalendarNotificationTrigger.CreateTrigger(weekly,true)
+            :UNTimeIntervalNotificationTrigger.CreateTrigger(Math.Max(1,seconds),false);
         using var request = UNNotificationRequest.FromIdentifier(id, content, trigger);
         await Center.AddNotificationRequestAsync(request);
+        return true;
     }
 
     private sealed record Reminder(string Kind, DateTimeOffset At, string Title, string Body, bool Sound = true);

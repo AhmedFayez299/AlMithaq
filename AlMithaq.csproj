@@ -69,7 +69,8 @@
 
 	<PropertyGroup Condition="'$(Configuration)|$(TargetFramework)|$(Platform)'=='Release|net10.0-android|AnyCPU'">
 	  <ApplicationId>com.companyname.almithaq</ApplicationId>
-	  <ApplicationVersion>11</ApplicationVersion>
+	  <ApplicationVersion>12</ApplicationVersion>
+      <ApplicationDisplayVersion>1.1.8</ApplicationDisplayVersion>
 	  <AndroidPackageFormats>aab;apk</AndroidPackageFormats>
 	  <AndroidLinkTool>r8</AndroidLinkTool>
 	  <AndroidR8ObfuscationMode>private-members</AndroidR8ObfuscationMode>
@@ -122,7 +123,7 @@
 		
 		<!-- Images -->
 		<MauiImage Include="Resources\Images\*" />
-        <MauiImage Remove="Resources\Images\home_prayer.png" />
+        <MauiImage Remove="Resources\Images\home_prayer.png;Resources\Images\home_sunnah.png" />
         <MauiImage Update="Resources\Images\mithaqlogo.png" Resize="True" BaseSize="256,256" />
         <MauiImage Update="Resources\Images\home_welcome.svg" BaseSize="360,137" />
 		
@@ -135,7 +136,9 @@
         <BundleResource Include="Platforms/iOS/Resources/*_notice.caf" LogicalName="%(Filename)%(Extension)" Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'" />
         <MauiAsset Include="Resources\Raw\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
         <MauiAsset Remove="Resources\Raw\mushaf\pages\**" />
-        <MauiAsset Remove="Resources\Raw\home_design.png;Resources\Raw\home_banner.png;Resources\Raw\home_banner_qiyam.png" />
+        <MauiAsset Remove="Resources\Raw\home_prayer.png;Resources\Raw\home_shortcuts.png;Resources\Raw\home_banner_scenes.png;Resources\Raw\home_mithaq_divider.png;Resources\Raw\home_mithaq_divider_dark.png;Resources\Raw\home_mithaq_divider_mint.png" Condition="'$(TargetFramework)' == 'net10.0-android'" />
+        <MauiAsset Remove="Resources\Raw\home_prayer.webp;Resources\Raw\home_shortcuts.webp;Resources\Raw\home_banner_scenes.webp;Resources\Raw\home_mithaq_divider.webp;Resources\Raw\home_mithaq_divider_dark.webp;Resources\Raw\home_mithaq_divider_mint.webp" Condition="'$(TargetFramework)' != 'net10.0-android'" />
+        <MauiAsset Remove="Resources\Raw\home_design.png;Resources\Raw\home_banner.png;Resources\Raw\home_banner_qiyam.png;Resources\Raw\home_arabesque_divider.png;Resources\Raw\hadith-corpus.json.gz" />
 	</ItemGroup>
 
 	<ItemGroup>
@@ -144,7 +147,8 @@
 
 	<ItemGroup>
 		
-		<PackageReference Include="Adhan" Version="0.9.0" />
+		<PackageReference Include="GeoTimeZone" Version="7.0.0" />
+        <PackageReference Include="Adhan" Version="0.9.0" />
 		<PackageReference Include="CommunityToolkit.Maui.MediaElement" Version="10.0.0" />
 		<PackageReference Include="Xamarin.Google.Android.Play.App.Update" Version="2.1.0.9" Condition="'$(TargetFramework)' == 'net10.0-android'" />
 		<PackageReference Include="CommunityToolkit.Maui" Version="14.0.1" />
@@ -163,6 +167,7 @@
 	  <EmbeddedResource Include="Resources\Data\surah.json" />
 	  <EmbeddedResource Include="Resources\Raw\quran.json" LogicalName="AlMithaq.Data.quran.json" />
 	  <EmbeddedResource Include="Resources\Raw\azkar.json" LogicalName="AlMithaq.Data.azkar.json" />
+      <EmbeddedResource Include="Resources\Raw\hadith-corpus.json.gz" LogicalName="AlMithaq.Data.hadith-corpus.json.gz" />
       <EmbeddedResource Include="Resources\Raw\hisn.json" LogicalName="AlMithaq.Data.hisn.json" />
 	  <MauiAsset Remove="Resources\Raw\quran.json;Resources\Raw\azkar.json;Resources\Raw\hisn.json" />
 	</ItemGroup>
@@ -204,4 +209,4 @@
       <_IsMatchingXcode>true</_IsMatchingXcode>
     </PropertyGroup>
   </Target>
-</Project>
+<ItemGroup><EmbeddedResource Include="Resources\Raw\sunnah-catalog.json.gz" LogicalName="AlMithaq.Data.sunnah-catalog.json.gz"/><MauiAsset Remove="Resources\Raw\sunnah-catalog.json.gz"/></ItemGroup><ItemGroup><EmbeddedResource Include="Resources/Raw/kinship-messages.json.gz" LogicalName="AlMithaq.Data.kinship-messages.json.gz"/><MauiAsset Remove="Resources/Raw/kinship-messages.json.gz"/></ItemGroup></Project>

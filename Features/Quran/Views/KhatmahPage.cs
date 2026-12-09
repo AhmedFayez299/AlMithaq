@@ -41,7 +41,7 @@ public sealed class KhatmahPage : ContentPage
             KhatmahStore.Save(plan with { TargetDate = DateOnly.FromDateTime(_extend.Date ?? DateTime.Today) }); _deadlineEditor!.IsVisible = false; Render();
         })); _deadlineEditor.IsVisible = false;
         var linkRow = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) } };
-        var linkLabel = Ui.Label("ربط ورد الرئيسية بخطة الختمة", 13); linkLabel.VerticalOptions = LayoutOptions.Center; linkRow.Add(linkLabel); linkRow.Add(_link, 1);
+        var linkLabel = Ui.Label("ربط ورد الرئيسية بخطة الختمة", 13); linkLabel.VerticalOptions = LayoutOptions.Center; linkRow.Add(linkLabel); linkRow.Add(_link, 1); _link.VerticalOptions = LayoutOptions.Center;
         _link.Toggled += async (_, e) =>
         {
             if (_rendering || KhatmahStore.Load() is null) return;

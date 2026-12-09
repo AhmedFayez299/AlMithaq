@@ -2,6 +2,7 @@ namespace AlMithaq.Features.Quran.Services;
 
 public static class WirdReminders
 {
+    public static bool StartupEnabled { get => Preferences.Get("wird.startup-reminder", true); set => Preferences.Set("wird.startup-reminder", value); }
     public static bool Enabled { get => Preferences.Get("wird.reminders", true); set { Preferences.Set("wird.reminders", value); Refresh(); } }
     public static void Refresh()
     {

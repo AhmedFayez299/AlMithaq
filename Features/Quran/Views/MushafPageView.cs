@@ -7,11 +7,13 @@ namespace AlMithaq.Features.Quran.Views;
 public sealed class MushafPageView : ContentView
 {
     private readonly WebView _web = new() { Opacity = 0 };
-    private readonly Grid _surface = new();
+    private readonly Grid _surface = new() { SafeAreaEdges = SafeAreaEdges.None };
     private readonly Label _message = Ui.Label("جارٍ فتح صفحة المصحف…", 14);
     private readonly ActivityIndicator _busy = new() { Color = Ui.Gold };
     private readonly Dictionary<int, string> _pages = [];
+    private readonly Dictionary<int, Task<string?>> _loadingPages = [];
     private readonly VerticalStackLayout _overlay;
+    internal static string PaperColor(int theme) => theme == 2 ? "#101f1c" : theme == 0 ? "#f0e5d0" : "#fffcf2";
     private int _request, _page, _requestedPage, _surah, _ayah, _theme;
     private bool _ready;
     private double _zoom = 1;
@@ -20,18 +22,24 @@ public sealed class MushafPageView : ContentView
     public event EventHandler? ChromeTapped;
     public event EventHandler<(int Surah, int Ayah, double Y)>? VerseTapped;
     public int PageNumber => _page;
+    public event EventHandler? NativeViewportReady;
+#if ANDROID
+    internal global::Android.Views.View? NativeViewport => _web.Handler?.PlatformView as global::Android.Views.View;
+#endif
     public MushafPageView()
     {
         var retry = Ui.AsyncButton("إعادة فتح الصفحة", () => ShowAsync(_requestedPage, _surah, _ayah), true);
         _overlay = Ui.Stack(_busy, _message, retry); _overlay.VerticalOptions = LayoutOptions.Center; _overlay.HorizontalOptions = LayoutOptions.Center;
         _surface.Add(_web); _surface.Add(_overlay); Content = _surface;
+        _web.HandlerChanging+=(_,e)=>{if(e.OldHandler is not null){_ready=false;_page=0;}};
         _web.HandlerChanged += (_, _) =>
         {
-            Paint();
+            Paint(); NativeViewportReady?.Invoke(this, EventArgs.Empty);
 #if ANDROID && DEBUG
             global::Android.Webkit.WebView.SetWebContentsDebuggingEnabled(true);
 #endif
         };
+        _web.Loaded += (_, _) => NativeViewportReady?.Invoke(this, EventArgs.Empty);
         _web.Navigating += (_, e) =>
         {
             if (Uri.TryCreate(e.Url, UriKind.Absolute, out var uri) && uri.Scheme == "almithaq")
@@ -55,7 +63,7 @@ public sealed class MushafPageView : ContentView
                 if (!int.TryParse(number.Trim('"'), out var page) || page != _requestedPage) return;
                 _ready = true; _page = page;
                 await SetZoomAsync(_zoom); await HighlightAsync(_surah, _ayah);
-                _overlay.IsVisible = false; _busy.IsRunning = false; _web.Opacity = 1;
+                _overlay.IsVisible = false; _busy.IsRunning = false; _web.Opacity = 1; _ = WarmNeighborsAsync(_page,_request);
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
         };
@@ -75,15 +83,27 @@ public sealed class MushafPageView : ContentView
 
     private void Paint()
     {
-        var color = Color.FromArgb(_theme == 2 ? "#101f1c" : _theme == 0 ? "#f0e5d0" : "#fffcf2");
+        var color = Color.FromArgb(PaperColor(_theme));
         BackgroundColor = _surface.BackgroundColor = _web.BackgroundColor = color;
         _message.TextColor = _theme == 2 ? Color.FromArgb("#ECE8DA") : Ui.Ink;
 #if ANDROID
         if (_web.Handler?.PlatformView is global::Android.Webkit.WebView native)
-            native.SetBackgroundColor(global::Android.Graphics.Color.ParseColor(_theme == 2 ? "#101f1c" : _theme == 0 ? "#f0e5d0" : "#fffcf2"));
+            native.SetBackgroundColor(global::Android.Graphics.Color.ParseColor(PaperColor(_theme)));
 #endif
     }
-    private async Task<string?> PageAsync(int page)
+    private Task<string?> PageAsync(int page)
+    {
+        if(page is <1 or >604)return Task.FromResult<string?>(null);
+        if(_pages.TryGetValue(page,out var cached))return Task.FromResult<string?>(cached);
+        if(_loadingPages.TryGetValue(page,out var loading))return loading;
+        return _loadingPages[page]=LoadPageAsync(page);
+    }
+    private async Task<string?> LoadPageAsync(int page)
+    {
+        try { return await PreparePageAsync(page); }
+        finally { _loadingPages.Remove(page); }
+    }
+    private async Task<string?> PreparePageAsync(int page)
     {
         if (page is < 1 or > 604) return null;
         if (_pages.TryGetValue(page, out var cached)) return cached;
@@ -115,7 +135,9 @@ public sealed class MushafPageView : ContentView
         if (!_ready) { _overlay.IsVisible = true; _busy.IsRunning = true; _web.Opacity = 0; _message.Text = $"جارٍ فتح صفحة {page}…"; }
         try
         {
-                        var leaves = await Task.WhenAll(PageAsync(page), PageAsync(page - 1), PageAsync(page + 1));
+            // Install a complete deck. A quick second swipe must not depend on a
+            // best-effort warm-up arriving after the next touch gesture.
+            var leaves=await Task.WhenAll(PageAsync(page),PageAsync(page-1),PageAsync(page+1));
 
             if (request != _request) return;
             if (_ready)
@@ -130,8 +152,7 @@ public sealed class MushafPageView : ContentView
             else
             {
                 _web.Source = new HtmlWebViewSource { Html = MushafMarkup.BuildDocument(page, leaves[0]!, leaves[1], leaves[2], _theme, _frameStyle) };
-#if IOS
-                // WKWebView can finish inline HTML without delivering a MAUI Navigated event.
+                // Inline HTML can finish before the platform delivers a Navigated event.
                 // Check the document itself, and abandon checks when a newer page is requested.
                 for (var attempt = 0; attempt < 100 && request == _request && !_ready; attempt++)
                 {
@@ -145,7 +166,7 @@ public sealed class MushafPageView : ContentView
                         _ready = true; _page = page;
                         await SetZoomAsync(_zoom); await HighlightAsync(_surah, _ayah);
                         if (request != _request) return;
-                        _overlay.IsVisible = false; _busy.IsRunning = false; _web.Opacity = 1;
+                        _overlay.IsVisible = false; _busy.IsRunning = false; _web.Opacity = 1; _ = WarmNeighborsAsync(_page,_request);
                     }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
                 }
@@ -154,8 +175,8 @@ public sealed class MushafPageView : ContentView
                     _message.Text = "تعذر عرض صفحة المصحف. اضغط إعادة فتح الصفحة.";
                     _busy.IsRunning = false;
                 }
-#endif
             }
+            if(_ready)_ = WarmNeighborsAsync(page,request);
         }
         catch (Exception ex)
         {
@@ -165,6 +186,10 @@ public sealed class MushafPageView : ContentView
             System.Diagnostics.Debug.WriteLine(ex);
         }
     }
+    private async Task WarmNeighborsAsync(int page,int request)
+    {
+        try{var adjacent=await Task.WhenAll(PageAsync(page-1),PageAsync(page+1));if(request!=_request||!_ready||_page!=page)return;await EvaluateScriptAsync("window.installNeighbors("+JsonSerializer.Serialize(adjacent[0])+","+JsonSerializer.Serialize(adjacent[1])+")");}catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex);}
+    }
     public async Task HighlightAsync(int surah, int ayah)
     {
         _surah = surah; _ayah = ayah;
@@ -173,7 +198,7 @@ public sealed class MushafPageView : ContentView
     public void CancelPending()
     {
         if (_ready) _ = CancelGestureAsync();
-                ++_request; _page = _requestedPage = 0; _ready = false; _web.Opacity = 0;
+                ++_request; _requestedPage=_page; if(!_ready)_web.Opacity=0;
     }
     private async Task CancelGestureAsync()
     {

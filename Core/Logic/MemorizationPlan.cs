@@ -4,6 +4,11 @@ public enum ReviewRating { Again, Good, Easy }
 public sealed record MemorizationPlan(string Id, int Surah, int StartAyah, int EndAyah, DateOnly AddedOn, DateOnly NextReviewOn,
     int Level = 0, int Sessions = 0, DateOnly? LastReviewedOn = null, ReviewRating LastRating = ReviewRating.Again, bool Memorized = false)
 {
+    public int[] DifficultAyahs { get; init; } = [];
+    public MemorizationPlan WithDifficultAyahs(IEnumerable<int>? ayahs) => this with
+    {
+        DifficultAyahs = (ayahs ?? []).Where(a => a >= StartAyah && a <= EndAyah).Distinct().Order().ToArray()
+    };
     public bool IsValid => Guid.TryParse(Id, out _) && Surah is >= 1 and <= 114 && StartAyah >= 1 && EndAyah >= StartAyah && EndAyah <= 286 && Level is >= 0 and <= 5 && Sessions >= 0;
     public bool IsDue(DateOnly today) => NextReviewOn <= today;
     public MemorizationPlan Review(DateOnly today, ReviewRating rating)

@@ -9,7 +9,9 @@ public static class AdhanPlan
         var result = new List<AdhanAlarm>();
         for (var day = 0; day < 7; day++)
         {
-            var prayers = calculate(now.Date.AddDays(day)).Where(p => p.IsPrayer).ToArray();
+            PrayerMoment[] prayers;
+            try { prayers = calculate(now.Date.AddDays(day)).Where(p => p.IsPrayer).ToArray(); }
+            catch (OfficialTimetableUnavailableException) { continue; }
             for (var i = 0; i < prayers.Length; i++)
             {
                 var prayer = prayers[i];

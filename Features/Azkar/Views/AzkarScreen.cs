@@ -14,14 +14,17 @@ public partial class AzkarPage : ContentPage
     private readonly Switch _hide = new();
     private readonly CollectionView _list = new() { SelectionMode = SelectionMode.None };
     private List<Dhikr> _data = [];
+    private readonly System.Collections.ObjectModel.ObservableCollection<DhikrRow> _rows = [];
     private bool _active, _duas;
-    private sealed record Section(string Title, int Type = 0, int Chapter = 0, bool All = false, bool Favorite = false);
+    private sealed record Section(string Title, int Type = 0, int Chapter = 0, bool All = false, bool Favorite = false, int ItemId = 0);
     private List<Section> _sections = [];
     private readonly Button _azkarTab, _duaTab;
+    private readonly FavoriteHeart _favoriteFilter = new() { Subject = "الأذكار والأدعية", ActionDescription = "عرض الأذكار والأدعية المفضلة" };
     public AzkarPage(AzkarRepository repository)
     {
         InitializeComponent(); Ui.Page(this, "الأذكار والأدعية"); _repository = repository;
-        var font = new Slider { Minimum = 16, Maximum = 28, Value = Math.Clamp(Preferences.Get("azkar.font", 18d), 16, 28), HorizontalOptions = LayoutOptions.Fill };
+        _list.ItemsSource=_rows;_list.ItemsUpdatingScrollMode=ItemsUpdatingScrollMode.KeepScrollOffset;
+        var font = new Slider { Minimum = 16, Maximum = 28, Value = Math.Clamp(Preferences.Get("azkar.font", 16d), 16, 28), HorizontalOptions = LayoutOptions.Fill };
         Ui.ThemeProperty(_search, SearchBar.TextColorProperty, "AppInk"); Ui.ThemeProperty(_search, SearchBar.PlaceholderColorProperty, "AppMuted");
         Ui.ThemeProperty(_summary, Label.TextColorProperty, "AppMuted");
         _category.UseCompactLayout(); _search.IsVisible = false; _search.HeightRequest = 44;
@@ -36,24 +39,31 @@ public partial class AzkarPage : ContentPage
             var button = Ui.Button("قرأت  ✓", () =>
             {
                 if (text.BindingContext is not DhikrRow row || row.Done >= row.Item.Repeat) return;
-                row.Done++; Preferences.Set(row.Key, row.Done); UpdateSummary(); if (_hide.IsToggled && row.Done == row.Item.Repeat) Filter();
+                row.Done++; Preferences.Set(row.Key, row.Done); UpdateSummary(); if (_hide.IsToggled && row.Done == row.Item.Repeat) Filter(true);
             });
             button.SetBinding(Button.IsEnabledProperty, nameof(DhikrRow.CanCount));
             var details = Ui.Icon("\uf142", "خيارات الذكر والمفضلة", async () =>
             {
                 if (text.BindingContext is not DhikrRow row) return;
-                var choice = await PopupSheet.ChooseAsync(this, _duas ? "خيارات الدعاء" : "خيارات الذكر", "المصدر والفضل", "تبديل المفضلة", "نسخ الذكر", "تصفير هذا الذكر");
+                var isDua = row.Item.Type is 5 or 6 || IsDuaChapter(row.Item.ChapterTitle);
+                var favoriteAction = Preferences.Get($"azkar.favorite.{row.Item.Id}",false) ? "إزالة من المفضلة" : "إضافة إلى المفضلة";
+                var shareAction = isDua ? "مشاركة الدعاء" : "مشاركة الذكر";
+                var choice = await PopupSheet.ChooseAsync(this, isDua ? "خيارات الدعاء" : "خيارات الذكر", "المصدر والفضل", favoriteAction, shareAction, "نسخ الذكر", "تصفير هذا الذكر");
+                if(choice == favoriteAction){Preferences.Set($"azkar.favorite.{row.Item.Id}",!Preferences.Get($"azkar.favorite.{row.Item.Id}",false));row.IsFavorite=Preferences.Get($"azkar.favorite.{row.Item.Id}",false);Filter(true);return;}
+                if(choice == shareAction){await Share.Default.RequestAsync(new ShareTextRequest {Title=isDua?"دعاء":"ذكر",Text=row.Item.Text+"\n"+row.Item.Source});return;}
                 switch (choice)
                 {
                     case "المصدر والفضل": await PopupSheet.AlertAsync(this, "المصدر كما ورد في البيانات", $"{row.Item.Source}\n\n{row.Item.Benefit}", "إغلاق"); break;
-                    case "تبديل المفضلة": Preferences.Set($"azkar.favorite.{row.Item.Id}", !Preferences.Get($"azkar.favorite.{row.Item.Id}", false)); Filter(); break;
                     case "نسخ الذكر": await Clipboard.Default.SetTextAsync(row.Item.Text + "\n" + row.Item.Source); break;
                     case "تصفير هذا الذكر": row.Done = 0; Preferences.Set(row.Key, 0); UpdateSummary(); break;
                 }
             });
             button.FontSize = 13; button.MinimumHeightRequest = button.HeightRequest = 44; button.Padding = new Thickness(10, 2);
-            var footer = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto), new(48) }, ColumnSpacing = 8 };
-            footer.Add(button); footer.Add(count, 1); footer.Add(details, 2);
+            var favorite = new FavoriteHeart { Subject = "الذكر أو الدعاء" };
+            favorite.SetBinding(FavoriteHeart.IsFavoriteProperty,nameof(DhikrRow.IsFavorite));
+            favorite.Clicked += (_,_)=>{if(favorite.BindingContext is DhikrRow row){Preferences.Set($"azkar.favorite.{row.Item.Id}",!Preferences.Get($"azkar.favorite.{row.Item.Id}",false));row.IsFavorite=Preferences.Get($"azkar.favorite.{row.Item.Id}",false);Filter(true);}};
+            var footer = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto), new(40),new(40) }, ColumnSpacing = 5 };
+            footer.Add(button); footer.Add(count, 1); footer.Add(favorite, 2); footer.Add(details, 3);
             var body = Ui.Stack(chapter, text, source, footer); body.Spacing = 8;
             var card = Ui.Card(body); card.Padding = 14; card.Margin = new Thickness(12, 4); return card;
         });
@@ -66,7 +76,7 @@ public partial class AzkarPage : ContentPage
                 var completed = new Switch { IsToggled = _hide.IsToggled };
                 completed.Toggled += (_, e) => _hide.IsToggled = e.Value;
                 var body = Ui.Stack(Ui.Label("حجم النص", 13, true), size,
-                    Ui.Row(Ui.Label("إخفاء المكتمل", 13), completed),
+                    Ui.SwitchRow(Ui.Label("إخفاء المكتمل", 13), completed),
                     Ui.AsyncButton("بدء جلسة جديدة للقسم", ResetAsync, true), Ui.Button("تم", () => done("done")));
                 body.Spacing = 10; return body;
             });
@@ -89,8 +99,9 @@ public partial class AzkarPage : ContentPage
         _search.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(IsVisible)) PaintSearch(); };
         var options = Ui.Icon("\uf1de", "خيارات عرض الأذكار", ShowSettingsAsync);
         foreach (var icon in new[] { searchButton, options }) { icon.MinimumWidthRequest = icon.WidthRequest = 44; icon.MinimumHeightRequest = icon.HeightRequest = 44; }
-        var sectionTabs = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Star), new(44), new(44) }, ColumnSpacing = 5 };
-        sectionTabs.Add(_azkarTab); sectionTabs.Add(_duaTab, 1); sectionTabs.Add(searchButton, 2); sectionTabs.Add(options, 3);
+        _favoriteFilter.Clicked += (_,_)=>{var favoriteIndex=_sections.FindIndex(section=>section.Favorite);_category.SelectedIndex=_category.SelectedIndex==favoriteIndex?0:favoriteIndex;};
+        var sectionTabs = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Star), new(40), new(40),new(40) }, ColumnSpacing = 4 };
+        sectionTabs.Add(_azkarTab); sectionTabs.Add(_duaTab, 1); sectionTabs.Add(_favoriteFilter,2);sectionTabs.Add(searchButton, 3); sectionTabs.Add(options, 4);
 #if ANDROID
         AlMithaq.Platforms.Android.CollectionPinch.Attach(_list, scale => font.Value = Math.Clamp(font.Value * scale, font.Minimum, font.Maximum));
 #else
@@ -102,12 +113,12 @@ public partial class AzkarPage : ContentPage
         var filters = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 10 };
         filters.Add(_category); filters.Add(_summary, 1);
         _progress.HeightRequest = 2;
-        var header = Ui.Stack(sectionTabs, filters, _search, _progress);
+        var header = Ui.Stack(sectionTabs, filters, Ui.SearchField(_search), _progress);
         header.Padding = new Thickness(12, 4, 12, 4); header.Spacing = 3;
-        _list.EmptyView = Ui.Label("لا توجد نتائج مطابقة. جرّب بحثًا آخر أو أظهر الأذكار المكتملة.", 13);
+        _list.EmptyView = Ui.SearchEmptyView("لا توجد نتائج مطابقة. جرّب بحثًا آخر أو أظهر الأذكار المكتملة.", 13);
         _list.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { ItemSpacing = 2 };
         var grid = new Grid { ClassId = "choice-host", RowDefinitions = { new(GridLength.Auto), new(GridLength.Star) } }; grid.Add(header); grid.Add(_list, 0, 1); Content = grid;
-        _category.SelectedIndexChanged += (_, _) => Filter(); _search.TextChanged += (_, _) => Filter(); _hide.Toggled += (_, _) => Filter(); SetSection(false);
+        _category.SelectedIndexChanged += (_, _) => { _favoriteFilter.IsFavorite=_sections.ElementAtOrDefault(_category.SelectedIndex)?.Favorite==true;Filter(); }; _search.TextChanged += (_, _) => Filter(); _hide.Toggled += (_, _) => Filter(); SetSection(false);
     }
     protected override bool OnBackButtonPressed()
     {
@@ -118,14 +129,21 @@ public partial class AzkarPage : ContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing(); _active = true;
-        try { _data = await _repository.LoadAsync(); if (_active)
+        try { var firstLoad=_data.Count==0; _data = await _repository.LoadAsync(); if (_active)
             {
-                SetSection(_duas);
+                if(firstLoad)SetSection(_duas);else Filter(true);
                 var chapter = Preferences.Get("azkar.home.chapter", 0);
                 if (chapter is 27 or 28)
                 {
                     Preferences.Remove("azkar.home.chapter"); SetSection(false);
                     _category.SelectedIndex = _sections.FindIndex(section => section.Chapter == chapter);
+                }
+                var itemId=Preferences.Get("azkar.home.item",0);Preferences.Remove("azkar.home.item");
+                if(itemId>0 && _data.FirstOrDefault(d=>d.Id==itemId) is {} selected){
+                    SetSection(selected.Type is 5 or 6 || IsDuaChapter(selected.ChapterTitle));
+                    _hide.IsToggled=false;_search.IsVisible=false;
+                    _sections.Add(new(_duas?"الدعاء المختار":"الذكر المختار",ItemId:itemId));
+                    _category.ItemsSource=_sections.Select(section=>section.Title).ToArray();_category.SelectedIndex=_sections.Count-1;
                 }
             } }
         catch (Exception ex) { _summary.Text = "تعذر قراءة الأذكار. أعد فتح الصفحة."; System.Diagnostics.Debug.WriteLine(ex); }
@@ -152,8 +170,7 @@ public partial class AzkarPage : ContentPage
         _search.Placeholder = "ابحث في جميع الأذكار والأدعية…";
         foreach (var (button, selected) in new[] { (_azkarTab, !duas), (_duaTab, duas) })
         {
-            if (selected) { button.BackgroundColor = Ui.Green; button.TextColor = Colors.White; }
-            else { Ui.ThemeProperty(button, Button.BackgroundColorProperty, "AppSoft"); Ui.ThemeProperty(button, Button.TextColorProperty, "AppInk"); }
+            Ui.StyleChoice(button, selected, "AppSoft");
         }
         Filter();
     }
@@ -169,6 +186,7 @@ public partial class AzkarPage : ContentPage
                 var query = QuranRepository.Normalize(_search.Text);
                 return _data.Where(d => (d.Chapter > 0 || d.Type is 5 or 6) && QuranRepository.Normalize(d.Text + " " + d.ChapterTitle + " " + d.Source).Contains(query, StringComparison.Ordinal));
             }
+            if (section.ItemId > 0) return _data.Where(d=>d.Id==section.ItemId);
             if (section.Favorite) return _data.Where(d => Preferences.Get($"azkar.favorite.{d.Id}", false));
             if (section.All) return _data.Where(d => _duas ? d.Type is 5 or 6 || d.Chapter > 0 && IsDuaChapter(d.ChapterTitle) : d.Chapter > 0 && !IsDuaChapter(d.ChapterTitle));
             if (section.Chapter > 0) return _data.Where(d => d.Chapter == section.Chapter);
@@ -176,11 +194,26 @@ public partial class AzkarPage : ContentPage
         }
     }
     private string Key(Dhikr item) => item.Chapter > 0 ? $"azkar.progress.{DateTime.Today:yyyyMMdd}.hisn.{item.Id}" : $"azkar.progress.{DateTime.Today:yyyyMMdd}.{_category.SelectedIndex}.{item.Id}";
-    private void Filter()
+    private void Filter(bool preservePosition=false)
     {
-        var rows = CategoryItems
-            .Select(d => new DhikrRow(d, Key(d), Math.Clamp(Preferences.Get(Key(d), 0), 0, d.Repeat)));
-        _list.ItemsSource = (_hide.IsToggled ? rows.Where(r => r.CanCount) : rows).ToList(); UpdateSummary();
+        var existing=_rows.ToDictionary(row=>row.Item.Id);
+        var rows=CategoryItems.Select(d=>{
+            var key=Key(d);var count=Math.Clamp(Preferences.Get(key,0),0,d.Repeat);
+            var row=existing.TryGetValue(d.Id,out var found)&&found.Key==key?found:new DhikrRow(d,key,count);
+            row.Done=count;row.IsFavorite=Preferences.Get($"azkar.favorite.{d.Id}",false);return row;
+        }).Where(row=>!_hide.IsToggled||row.CanCount).ToArray();
+        if(!_rows.Select(x=>(x.Item.Id,x.Key)).SequenceEqual(rows.Select(x=>(x.Item.Id,x.Key))))
+        {
+            if(!preservePosition){_rows.Clear();foreach(var row in rows)_rows.Add(row);}
+            else {
+                var keys=rows.Select(x=>(x.Item.Id,x.Key)).ToHashSet();
+                for(var i=_rows.Count-1;i>=0;i--)if(!keys.Contains((_rows[i].Item.Id,_rows[i].Key)))_rows.RemoveAt(i);
+                for(var i=0;i<rows.Length;i++){
+                    var index=_rows.IndexOf(rows[i]);if(index<0)_rows.Insert(i,rows[i]);else if(index!=i)_rows.Move(index,i);
+                }
+            }
+        }
+        UpdateSummary();
     }
     private void UpdateSummary()
     {
@@ -198,6 +231,7 @@ public partial class AzkarPage : ContentPage
 public sealed partial class DhikrRow(Dhikr item, string key, int count) : ObservableObject
 {
     public Dhikr Item { get; } = item;
+    [ObservableProperty] private bool isFavorite=Preferences.Get($"azkar.favorite.{item.Id}",false);
     public string SourceCaption => Item.Source.Split(" — حصن المسلم · ", StringSplitOptions.None)[0];
     public string Key { get; } = key;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Status), nameof(CanCount))] private int done = count;

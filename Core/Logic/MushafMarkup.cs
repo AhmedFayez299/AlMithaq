@@ -65,6 +65,7 @@ public static class MushafMarkup
                 panel.Add(new XElement(ns + "ellipse", new XAttribute("cx", "194"), new XAttribute("cy", "48"), new XAttribute("rx", "24"), new XAttribute("ry", "35")),
                     new XElement(ns + "ellipse", new XAttribute("cx", "194"), new XAttribute("cy", "48"), new XAttribute("rx", "20"), new XAttribute("ry", "30")));
                 frame.Add(panel);
+
             }
         }
     }
@@ -98,7 +99,7 @@ public static class MushafMarkup
         <style>
         html,body{margin:0;width:100%;height:100%;overflow:hidden;background:{{{background}}};overscroll-behavior:none}
         body{--ink:#231f20;--paper:#f0e5d0;--surah-ornament:#24735e;--surah-gold:#ae894c;touch-action:none}body[data-theme="1"]{--paper:#fffcf2}body[data-theme="2"]{--ink:#ece8da;--paper:#101f1c;--surah-ornament:#bdad78;--surah-gold:#bea369}
-        #deck{position:fixed;top:0;right:0;bottom:0;left:0;background:var(--paper);overflow:hidden;touch-action:none}
+        #deck{position:fixed;top:0;left:0;width:100vw;height:100vh;background:var(--paper);overflow:hidden;touch-action:none}
         .leaf{position:absolute;top:0;right:0;bottom:0;left:0;box-sizing:border-box;padding:5px;background:var(--paper);display:flex;align-items:center;justify-content:center;will-change:transform;backface-visibility:hidden}
         #previous{transform:translateX(100%)}#next{transform:translateX(-100%)}svg{width:100%;height:100%;max-height:100%;touch-action:none}
         .leaf{padding-top:28px;padding-bottom:26px}
@@ -115,6 +116,7 @@ public static class MushafMarkup
         body[data-frame="3"] .leaf:before{content:'';position:absolute;top:25px;right:5px;bottom:24px;left:5px;pointer-events:none;border:8px solid #547f83;outline:1px solid #a48c56;outline-offset:-1px;border-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cdefs%3E%3Cpattern id='p' width='12' height='12' patternUnits='userSpaceOnUse'%3E%3Crect width='12' height='12' fill='%231b505b'/%3E%3Cpath d='M0 6Q3 6 6 1Q9 6 12 6Q9 6 6 11Q3 6 0 6Z M0 1Q3 1 3 4M12 11Q9 11 9 8' fill='none' stroke='%23c5ad76' stroke-width='.8'/%3E%3Ccircle cx='6' cy='6' r='1.4' fill='%237ebfc1'/%3E%3C/pattern%3E%3C/defs%3E%3Crect width='36' height='36' fill='url(%23p)'/%3E%3C/svg%3E") 12 round}
         body[data-frame="3"] .leaf[data-opening="true"]:before{outline:2px double #c5ad76;box-shadow:inset 0 0 0 2px #48767b,inset 0 0 0 4px #ad9259}
         body[data-frame="3"][data-theme="2"] .leaf:before{outline-color:#c9af73}
+
         [id$="_alm_art"]{fill:var(--ink)}svg path:not(.ayahPolygon){pointer-events:none}
         .leaf{--gutter-edge:rgba(39,27,15,.19);--gutter-mid:rgba(39,27,15,.06);--gutter-soft:rgba(39,27,15,.025)}
         body[data-theme="2"] .leaf{--gutter-edge:#374b41;--gutter-mid:#20342b;--gutter-soft:rgba(73,99,85,.08)}
@@ -122,10 +124,15 @@ public static class MushafMarkup
         .leaf[data-binding="right"]:after{right:0;background:linear-gradient(to left,var(--gutter-edge),var(--gutter-mid) 22%,var(--gutter-soft) 65%,transparent)}
         .leaf[data-binding="left"]:after{left:0;background:linear-gradient(to right,var(--gutter-edge),var(--gutter-mid) 22%,var(--gutter-soft) 65%,transparent)}
         body[data-theme="2"] svg [fill="#231f20"],body[data-theme="2"] svg [fill="#000000"],body[data-theme="2"] svg [fill="#000"],body[data-theme="2"] svg [fill="black"]{fill:var(--ink)}
-        .ayahPolygon{fill:#c6a45c;fill-opacity:0;pointer-events:all;transition:fill-opacity 180ms ease}.ayahPolygon.selected{fill-opacity:.16}
+        .ayahPolygon{fill:#c6a45c;fill-opacity:0;pointer-events:all}.ayahPolygon.selected{fill-opacity:.16}
         </style></head><body data-theme="{{{theme}}}" data-frame="{{{frameStyle}}}"><main id="deck"><article class="leaf" id="previous">{{{previous}}}</article><article class="leaf" id="current">{{{current}}}</article><article class="leaf" id="next">{{{next}}}</article></main>
         <script>
         const deck=document.getElementById('deck'),current=document.getElementById('current'),previous=document.getElementById('previous'),next=document.getElementById('next');
+        // Resize with the viewport; do not add a second resize animation after native chrome settles.
+        let viewportFrame=0;
+        function fitViewport(){deck.style.transition='none';deck.style.width=window.innerWidth+'px';deck.style.height=window.innerHeight+'px';}
+        fitViewport();
+        window.addEventListener('resize',()=>{cancelAnimationFrame(viewportFrame);viewportFrame=requestAnimationFrame(fitViewport);});
         let svg,box,zoom=1,cx=0,cy=0,sx=0,sy=0,lx=0,ly=0,dist=0,startZoom=1,moved=false,multi=false,pending=false,longPressed=false,press=0,pressTarget=null,drag=0,lastTouch=0;
         window.mushafPageNumber={{{page}}};
         function setBinding(page){
@@ -136,7 +143,7 @@ public static class MushafMarkup
           next.dataset.opening=page+1<=2;
         }
         setBinding(window.mushafPageNumber);
-        const bridge=url=>{location.href='almithaq://'+url;};
+        let bridgeId=0;const bridge=url=>{const parts=url.split('#');location.href='almithaq://'+parts[0]+'?event='+(++bridgeId)+(parts.length>1?'#'+parts[1]:'');};
         function cancelPress(){clearTimeout(press);press=0;}
         function initBox(){svg=current.querySelector('svg');if(!svg)return;const b=svg.viewBox.baseVal;box={x:b.x,y:b.y,w:b.width,h:b.height};cx=box.x+box.w/2;cy=box.y+box.h/2;}
         function render(){if(!svg||!box)return;const w=box.w/zoom,h=box.h/zoom;cx=Math.max(box.x+w/2,Math.min(box.x+box.w-w/2,cx));cy=Math.max(box.y+h/2,Math.min(box.y+box.h-h/2,cy));svg.setAttribute('viewBox',[cx-w/2,cy-h/2,w,h].join(' '));}
@@ -149,11 +156,12 @@ public static class MushafMarkup
           const width=deck.clientWidth;drag=dx;[current,previous,next].forEach(e=>e.style.transition=animated?'transform 190ms cubic-bezier(.2,.7,.2,1)':'none');
           current.style.transform='translate3d('+dx+'px,0,0)';previous.style.transform='translate3d('+(dx+width)+'px,0,0)';next.style.transform='translate3d('+(dx-width)+'px,0,0)';
         }
-        window.cancelTurn=function(){pending=false;cancelPress();position(0,true);};
+        let pendingWatch=0;window.cancelTurn=function(){clearTimeout(pendingWatch);pending=false;multi=false;moved=false;cancelPress();position(0,true);};
         window.installPages=function(page,center,before,after,z,theme){
-          cancelPress();current.innerHTML=center;previous.innerHTML=before||'';next.innerHTML=after||'';previous.style.visibility=before?'visible':'hidden';next.style.visibility=after?'visible':'hidden';
+          clearTimeout(pendingWatch);cancelPress();current.innerHTML=center;previous.innerHTML=before||'';next.innerHTML=after||'';previous.style.visibility=before?'visible':'hidden';next.style.visibility=after?'visible':'hidden';
           window.mushafPageNumber=page;setBinding(page);pending=false;moved=false;multi=false;longPressed=false;position(0);initBox();window.setPalette(theme);window.setZoom(z);
         };
+        window.installNeighbors=function(before,after){previous.innerHTML=before||'';next.innerHTML=after||'';previous.style.visibility=before?'visible':'hidden';next.style.visibility=after?'visible':'hidden';setBinding(window.mushafPageNumber);};
         window.markAyah=function(s,a){
           if(!svg)return;svg.querySelectorAll('.selected').forEach(x=>x.classList.remove('selected'));
           const p=[...svg.querySelectorAll('.ayahPolygon')].filter(x=>+x.getAttribute('surah')===s&&+x.getAttribute('ayah')===a);
@@ -179,13 +187,13 @@ public static class MushafMarkup
           e.preventDefault();lastTouch=Date.now();cancelPress();if(e.touches.length||pending)return;
           if(longPressed){position(0,true);return;}if(multi){bridge('zoom/'+zoom.toFixed(3));return;}if(zoom>1.02){if(!moved)bridge('chrome/toggle');return;}
           const t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy,hasPage=dx>0?next.childElementCount:previous.childElementCount;
-          if(hasPage&&Math.abs(dx)>Math.max(48,deck.clientWidth*.18)&&Math.abs(dx)>Math.abs(dy)*1.5){pending=true;position(dx>0?deck.clientWidth:-deck.clientWidth,true);setTimeout(()=>{if(pending)bridge('page/'+(dx>0?'next':'previous'));},195);}
+          if(hasPage&&Math.abs(dx)>Math.max(48,deck.clientWidth*.18)&&Math.abs(dx)>Math.abs(dy)*1.5){pending=true;position(dx>0?deck.clientWidth:-deck.clientWidth,true);setTimeout(()=>{if(pending){bridge('page/'+(dx>0?'next':'previous'));pendingWatch=setTimeout(()=>window.cancelTurn(),3000);}},195);}
           else{position(0,true);if(!moved)bridge('chrome/toggle');}
         },{passive:false});
-        deck.addEventListener('touchcancel',()=>{cancelPress();position(0,true);multi=false;moved=true;});
+        deck.addEventListener('touchcancel',()=>window.cancelTurn());
         deck.addEventListener('contextmenu',e=>e.preventDefault());
         deck.addEventListener('click',e=>{if(Date.now()-lastTouch<650||pending)return;e.preventDefault();bridge('chrome/toggle');});
-        window.addEventListener('blur',()=>{cancelPress();position(0);});
+        window.addEventListener('blur',()=>window.cancelTurn());
         initBox();previous.style.visibility=previous.childElementCount?'visible':'hidden';next.style.visibility=next.childElementCount?'visible':'hidden';window.setPalette({{{theme}}});
         </script></body></html>
         """;

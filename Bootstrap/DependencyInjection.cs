@@ -15,6 +15,7 @@ public static class DependencyInjection
   services.AddSingleton<AlMithaq.Features.Azkar.Services.AzkarRepository>();
   services.AddSingleton<LocationService>();
   services.AddSingleton<IPrayerService, PrayerService>();
+  services.AddTransient<AlMithaq.Features.Hadith.HadithPage>();
   services.AddTransient<HomePage>(); services.AddTransient<QuranPage>();
   services.AddTransient<AzkarPage>(); services.AddTransient<PrayerTimesPage>();
   services.AddTransient<QiblaPage>(); services.AddTransient<TasbeehPage>();

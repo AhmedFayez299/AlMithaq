@@ -21,9 +21,20 @@ public static class AdhanScheduler
             if (!NotificationManagerCompat.From(AppContext)!.AreNotificationsEnabled()) return "اسمح بإشعارات التطبيق لتفعيل تنبيه الأذان";
             if (!CanSchedule) return "يلزم السماح بالمنبهات والتذكيرات الدقيقة";
             if (new LocationService().Saved() is null) return "حدد موقعك أولًا من مواقيت الصلاة";
+            if (new LocationService().Saved() is { } saved && PrayerSettings.OfficialCity(saved.Location) is { } city
+                && EgyptOfficialTimetable.GetDay(city, DateTime.Today) is null) return EgyptOfficialTimetable.Missing(city, DateTime.Today).Message;
             if (!Enumerable.Range(0, 5).Any(AdhanSettings.ForPrayer)) return "اختر صلاة واحدة على الأقل";
             var error = Preferences.Get("adhan.error", "");
-            return error.Length > 0 ? error : "مفعّل · يعمل دون إنترنت حتى عند إغلاق الشاشة";
+            if (error.Length > 0) return error;
+            var last = Preferences.Get("adhan.coverage-end", 0L);
+            if (last <= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() || new LocationService().Saved() is not { } location)
+                return "الإشعارات والمنبهات الدقيقة مسموحة · لا توجد تنبيهات قادمة مجدولة";
+            var end = TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeMilliseconds(last), PrayerService.Zone(location.Location));
+            var status = $"الإشعارات والمنبهات الدقيقة مسموحة\nآخر موعد مجدول: {end:dd/MM/yyyy HH:mm}";
+            var now = PrayerService.Now(location.Location);
+            if (PrayerSettings.OfficialCity(location.Location) is not null && end.Date < now.Date.AddDays(6))
+                status += "\nجدول الأيام القادمة غير مكتمل؛ حدّث جدول المدينة من الإعدادات.";
+            return status;
         }
     }
     internal static PendingIntentFlags PendingFlags => PendingIntentFlags.UpdateCurrent | (OperatingSystem.IsAndroidVersionAtLeast(23) ? PendingIntentFlags.Immutable : 0);
@@ -46,17 +57,21 @@ public static class AdhanScheduler
         }
         var generation = Guid.NewGuid().ToString("N"); Preferences.Set("adhan.generation", generation);
         Preferences.Set("adhan.error", "");
+        Preferences.Remove("adhan.coverage-end");
         if (!AdhanSettings.Enabled || !CanSchedule || !NotificationManagerCompat.From(AppContext)!.AreNotificationsEnabled()) return;
         var location = new LocationService().Saved(); if (location is null) return;
         var selected = Enumerable.Range(0, 5).Where(AdhanSettings.ForPrayer).Select(i => AdhanSettings.Prayers[i]).ToHashSet();
         var service = new PrayerService();
-        var alarms = AdhanPlan.Build(DateTime.Now, TimeZoneInfo.Local, d => service.GetDay(location.Location, d), selected);
+        var alarms = AdhanPlan.Build(PrayerService.Now(location.Location), PrayerService.Zone(location.Location), d => service.GetDay(location.Location, d), selected);
+        if (alarms.Count == 0 && selected.Count > 0 && PrayerSettings.OfficialCity(location.Location) is { } city)
+            Preferences.Set("adhan.error", "لا تتوفر مواعيد رسمية قادمة محفوظة؛ اتصل بالإنترنت وحدّث جدول المدينة.");
         foreach (var alarm in alarms)
         {
             using var intent = new Intent(AppContext, typeof(AdhanAlarmReceiver));
             intent.PutExtra("generation", generation); intent.PutExtra("name", alarm.Name); intent.PutExtra("at", alarm.At);
             using var pending = Pending(alarm.Slot, intent);
             Schedule(alarm.At, pending);
+            Preferences.Set("adhan.coverage-end", alarm.At);
         }
         global::Android.Util.Log.Info("AlMithaq.Adhan", $"Scheduled {alarms.Count} alarms; voice={AdhanSettings.Voice}");
     }
@@ -102,6 +117,6 @@ public sealed class AdhanRestoreReceiver : BroadcastReceiver
     public override void OnReceive(Context? context, Intent? intent)
     {
         if (intent?.Action is not (Intent.ActionBootCompleted or Intent.ActionTimeChanged or Intent.ActionTimezoneChanged or Intent.ActionMyPackageReplaced or AdhanScheduler.PermissionChanged)) return;
-        TimeZoneInfo.ClearCachedData(); AdhanCoordinator.Refresh(); AlMithaq.Features.Quran.Services.WirdReminders.Refresh();
+        TimeZoneInfo.ClearCachedData(); AdhanCoordinator.Refresh(); AlMithaq.Features.Quran.Services.WirdReminders.Refresh(); AlMithaq.Features.Kinship.KinshipCoordinator.Refresh();
     }
 }

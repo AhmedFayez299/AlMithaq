@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><NuGetAudit>false</NuGetAudit></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Adhan" Version="0.9.0" />
+    <Compile Include="../../Core/Logic/PrayerCalculator.cs;../../Core/Logic/PrayerCalculationMethods.cs;../../Core/Logic/AdhanPlan.cs" Link="Logic/%(Filename)%(Extension)" />
+    <Compile Include="../../Core/Logic/OfficialPrayerTimetable.cs;../../Core/Logic/OfficialTimetableClient.cs;../../Core/Logic/EgyptPrayerCities.cs;../../Core/Logic/ArabicSearch.cs" Link="Logic/%(Filename)%(Extension)" />
+    <None Update="Fixtures/*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

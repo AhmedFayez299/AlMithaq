@@ -1,4 +1,4 @@
-﻿using AlMithaq.Features.Salawat.Services;
+using AlMithaq.Features.Salawat.Services;
 using AlMithaq.Shared.Controls;
 
 namespace AlMithaq.Features.Salawat.Views;
@@ -10,9 +10,9 @@ public sealed class SalawatSettingsView : VerticalStackLayout
     private bool _sync;
     public SalawatSettingsView()
     {
-        Spacing = 8;
+        Spacing = 8; SemanticProperties.SetDescription(_enabled, "تفعيل تذكير الصلاة على النبي");
         var title = Ui.Label("الصلاة على النبي ﷺ", 15, true);
-        var heading = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) } }; heading.Add(title); heading.Add(_enabled, 1); Add(heading);
+        Add(Ui.SwitchRow(title, _enabled));
         var interval = new ChoicePicker { Title = "تكرار التذكير", ItemsSource = SalawatSettings.IntervalNames, SelectedIndex = SalawatSettings.IntervalIndex };
         interval.SelectedIndexChanged += (_, _) => { SalawatSettings.IntervalIndex = interval.SelectedIndex; SalawatCoordinator.Refresh(); Refresh(); };
         Add(interval);
@@ -24,7 +24,7 @@ public sealed class SalawatSettingsView : VerticalStackLayout
         end.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(TimePicker.Time) && end.Time is { } time) { SalawatSettings.End = (int)time.TotalMinutes; SalawatCoordinator.Refresh(); Refresh(); } };
         var sound = new Switch { IsToggled = SalawatSettings.Sound };
         sound.Toggled += (_, e) => { SalawatSettings.Sound = e.Value; SalawatCoordinator.Refresh(); Refresh(); };
-        var soundRow = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto), new(44), new(44) } }; soundRow.Add(Ui.Label("التذكير بصوت", 13)); soundRow.Add(sound, 1);
+        var soundRow = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto), new(44), new(44) } }; sound.VerticalOptions = LayoutOptions.Center; var soundLabel = Ui.Label("التذكير بصوت", 13); soundLabel.VerticalOptions = LayoutOptions.Center; soundRow.Add(soundLabel); soundRow.Add(sound, 1);
         soundRow.Add(Ui.Icon("\uf04b", "معاينة صوت الصلاة على النبي", () => { SalawatCoordinator.Preview(); return Task.CompletedTask; }), 2);
         soundRow.Add(Ui.Icon("\uf04d", "إيقاف معاينة التذكير", () => { SalawatCoordinator.StopPreview(); return Task.CompletedTask; }), 3); Add(soundRow);
         var volume = new Slider { Minimum = 0, Maximum = 1, Value = SalawatSettings.Volume };
@@ -37,6 +37,9 @@ public sealed class SalawatSettingsView : VerticalStackLayout
         Add(Ui.Label("صوت بشري قصير يعمل دون إنترنت، مستقل عن صوت الوسائط والرنين الصامت. يُضبط صوت المنبّه مؤقتًا أثناء التذكير ثم يُعاد لمستواه السابق. أثناء «عدم الإزعاج» اسمح بالمنبّهات من إعدادات الهاتف.", 12));
 #endif
         Ui.ThemeProperty(_status, Label.TextColorProperty, "AppMuted"); Add(_status);
+#if ANDROID || IOS
+        Add(Ui.AsyncButton("مراجعة أذونات تذكير الصلاة على النبي", async () => { await AlMithaq.Features.PrayerTimes.Services.ReminderAccess.ReviewAsync(); Refresh(); }, true));
+#endif
 #if IOS
         var test = Ui.AsyncButton("اختبار التذكير بعد ١٠ ثوانٍ", async () =>
         {
@@ -55,5 +58,9 @@ public sealed class SalawatSettingsView : VerticalStackLayout
         };
         Refresh();
     }
-    public void Refresh() { _sync = true; try { _enabled.IsToggled = SalawatSettings.Enabled; _status.Text = SalawatCoordinator.Status; } finally { _sync = false; } }
+    public void Refresh() { _sync = true; try { _enabled.IsToggled = SalawatSettings.Enabled;
+#if ANDROID || IOS
+        _enabled.IsToggled = SalawatSettings.Enabled && AlMithaq.Features.PrayerTimes.Services.ReminderAccess.State.Ready;
+#endif
+        _status.Text = SalawatCoordinator.Status; } finally { _sync = false; } }
 }

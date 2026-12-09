@@ -1,6 +1,8 @@
 namespace AlMithaq;
 public partial class App : Application
 {
+    public static long ForegroundSession { get; private set; }
+    public static event Action? Foregrounded;
     private readonly IServiceProvider _services;
     public App(IServiceProvider services)
     {
@@ -18,7 +20,13 @@ public partial class App : Application
         var launch = new BrandLaunchPage(() => new AppShell(scope.ServiceProvider.GetRequiredService<AppNavigator>()));
         var window = new Window(launch);
         window.Stopped += (_, _) => launch.Suspend();
-        window.Resumed += (_, _) => launch.Resume();
+        window.Resumed += (_, _) =>
+        {
+            ForegroundSession++;
+            launch.Resume();
+            Foregrounded?.Invoke();
+            Features.Kinship.KinshipCoordinator.Refresh();
+        };
 #if IOS
         window.Activated += (_, _) =>
         {

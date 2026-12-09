@@ -12,26 +12,27 @@ public sealed class WirdCelebration : Grid, IDrawable
     private readonly ContentPage _owner;
     private readonly Grid _host;
     private static readonly Color[] Colors = [Color.FromArgb("#DFC175"), Color.FromArgb("#8FD8B3"), Color.FromArgb("#81B6CA"), Color.FromArgb("#DDA0A0"), Color.FromArgb("#BDA3D3")];
-    private WirdCelebration(ContentPage owner, Grid host)
+    private WirdCelebration(ContentPage owner, Grid host, string message, string noteText)
     {
         _owner = owner; _host = host; ZIndex = 1000; BackgroundColor = Color.FromArgb("#B010251F");
         _particles = Enumerable.Range(0, 42).Select(i => new Particle(Random.Shared.NextDouble(), .15 + Random.Shared.NextDouble() * .2, Random.Shared.NextDouble() * 80 - 40, 5 + Random.Shared.NextDouble() * 6, i % Colors.Length, i % 7 == 0)).ToArray();
         _canvas = new GraphicsView { Drawable = this, InputTransparent = true }; Add(_canvas);
-        var title = Ui.Label("أتممت ورد اليوم!", 21, true); title.HorizontalTextAlignment = TextAlignment.Center;
-        var note = Ui.Label("خطوة جميلة... واصل رحلتك مع القرآن", 13); note.HorizontalTextAlignment = TextAlignment.Center;
+        var title = Ui.Label(message, 21, true); title.HorizontalTextAlignment = TextAlignment.Center;
+        var note = Ui.Label(noteText, 13); note.HorizontalTextAlignment = TextAlignment.Center;
         var sound = new Switch { IsToggled = Preferences.Get("wird.celebration-sound", true) }; sound.Toggled += (_, e) => Preferences.Set("wird.celebration-sound", e.Value);
         var soundLabel = Ui.Label("نغمة الاحتفال", 11); soundLabel.VerticalOptions = LayoutOptions.Center;
-        var soundRow = Ui.Row(soundLabel, sound); soundRow.HorizontalOptions = LayoutOptions.Center;
+        var soundRow = Ui.SwitchRow(soundLabel, sound);
         var close = Ui.Button("الحمد لله · متابعة", Close); close.FontSize = 13;
         var body = Ui.Stack(title, note, soundRow, close); body.Spacing = 12;
         var card = Ui.Card(body); card.Margin = 24; card.MaximumWidthRequest = 360; card.HorizontalOptions = LayoutOptions.Center; card.VerticalOptions = LayoutOptions.Center; Add(card);
         _timer = Dispatcher.CreateTimer(); _timer.Interval = TimeSpan.FromMilliseconds(33); _timer.Tick += Tick;
-        SemanticProperties.SetDescription(card, "أتممت ورد اليوم. يمكنك إغلاق رسالة الاحتفال للمتابعة.");
+        SemanticProperties.SetDescription(card, message + " يمكنك إغلاق رسالة الاحتفال للمتابعة.");
     }
-    public static Task ShowAsync(ContentPage owner)
+    public static Task ShowAsync(ContentPage owner, string message = "أتممت ورد اليوم!",
+        string note = "خطوة جميلة... واصل رحلتك مع القرآن")
     {
         if (owner.Content is not Grid host || host.Children.OfType<WirdCelebration>().Any()) return Task.CompletedTask;
-        var view = new WirdCelebration(owner, host);
+        var view = new WirdCelebration(owner, host, message, note);
         Grid.SetRowSpan(view, Math.Max(1, host.RowDefinitions.Count)); Grid.SetColumnSpan(view, Math.Max(1, host.ColumnDefinitions.Count));
         host.Add(view); owner.Disappearing += view.Disappearing;
         view._clock.Start(); view._timer.Start();

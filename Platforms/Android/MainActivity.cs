@@ -4,12 +4,19 @@ using Android.OS;
 
 namespace AlMithaq
 {
-    [Activity(Theme = "@style/AlMithaq.StartTheme", MainLauncher = true, ResizeableActivity = false, ScreenOrientation = ScreenOrientation.Portrait, LaunchMode = LaunchMode.SingleTask, ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
+    [Activity(Theme = "@style/AlMithaq.StartTheme", MainLauncher = true, ResizeableActivity = false, WindowSoftInputMode = Android.Views.SoftInput.AdjustResize, ScreenOrientation = ScreenOrientation.Portrait, LaunchMode = LaunchMode.SingleTask, ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
     public partial class MainActivity : MauiAppCompatActivity
     {
         protected override void OnCreate(Bundle? savedInstanceState)
         {
             base.OnCreate(savedInstanceState);
+            if (Window is { } edgeWindow)
+                AndroidX.Core.View.WindowCompat.SetDecorFitsSystemWindows(edgeWindow, false);
+            if (OperatingSystem.IsAndroidVersionAtLeast(28) && Window?.Attributes is { } attributes)
+            {
+                attributes.LayoutInDisplayCutoutMode = Android.Views.LayoutInDisplayCutoutMode.ShortEdges;
+                Window.Attributes = attributes;
+            }
             Window?.SetBackgroundDrawableResource(Resource.Drawable.almithaq_start_logo);
             Platforms.Android.AnimatedLaunchCover.Install(this);
         }
@@ -39,7 +46,7 @@ namespace AlMithaq
         {
             base.OnNewIntent(intent); if (intent is not null) Intent = intent;
         }
-        protected override void OnResume()
+protected override void OnResume()
         {
             base.OnResume();
             CheckPlayUpdate();
@@ -58,8 +65,16 @@ namespace AlMithaq
                 Intent.RemoveExtra("open_salawat"); Preferences.Set("salawat.notification-open", true);
                 if (Microsoft.Maui.Controls.Application.Current?.Windows.FirstOrDefault()?.Page is AppShell salawatShell) _ = salawatShell.OpenSalawatAsync();
             }
+            if(Intent?.GetBooleanExtra("open_kinship",false)==true)
+            {
+                Preferences.Set("kinship.category.request",Intent.GetStringExtra("kinship_category")??"general");
+                Preferences.Set("kinship.relative.request",Intent.GetStringExtra("kinship_relative")??"");Preferences.Set("kinship.notification-open",true);Intent.RemoveExtra("open_kinship");
+                if(Microsoft.Maui.Controls.Application.Current?.Windows.FirstOrDefault()?.Page is AppShell kinshipShell)_=kinshipShell.OpenKinshipAsync();
+            }
             AlMithaq.Features.Quran.Services.WirdReminders.Refresh();
             AlMithaq.Features.PrayerTimes.Services.AdhanCoordinator.Refresh();
         }
     }
 }
+
+

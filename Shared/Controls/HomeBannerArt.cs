@@ -19,7 +19,7 @@ public sealed class HomeBannerArt : GraphicsView, IDrawable
     }
     private static async Task<Microsoft.Maui.Graphics.IImage> LoadAsync()
     {
-        using var stream = await FileSystem.OpenAppPackageFileAsync("home_banner_scenes.png").ConfigureAwait(false); return PlatformImage.FromStream(stream);
+        using var stream = await FileSystem.OpenAppPackageFileAsync(HomeArtworkAssets.Name("home_banner_scenes.png")).ConfigureAwait(false); return PlatformImage.FromStream(stream);
     }
     public void Draw(ICanvas canvas, RectF bounds)
     {
