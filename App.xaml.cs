@@ -7,6 +7,10 @@ public partial class App : Application
     public App(IServiceProvider services)
     {
         _services = services;
+#if IOS
+        System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("ar");
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("ar");
+#endif
         InitializeComponent();
         AlMithaq.Shared.Controls.AppAppearance.Apply(AlMithaq.Shared.Controls.AppAppearance.Selection, false, this);
         RequestedThemeChanged += (_, _) => { if (AlMithaq.Shared.Controls.AppAppearance.Selection == 0) AlMithaq.Shared.Controls.AppAppearance.Apply(0, false); };

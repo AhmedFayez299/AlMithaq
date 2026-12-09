@@ -21,6 +21,9 @@ public static class ControlMappings
             foreach(var key in new[]{"AlMithaqSwitchPalette","IsOn","ThumbColor","TrackColor","IsEnabled"})
                 SwitchHandler.Mapper.AppendToMapping(key,(handler,view)=>{
                     if(view is Switch toggle)Shared.Controls.TogglePalette.Register(toggle);
+#if IOS
+                    handler.PlatformView.Transform = CoreGraphics.CGAffineTransform.MakeScale(.72f, .72f);
+#endif
                 });
 
 
@@ -30,6 +33,7 @@ public static class ControlMappings
                 handler.PlatformView.BackgroundTintList = Android.Content.Res.ColorStateList.ValueOf(Android.Graphics.Color.Transparent);
 #elif IOS
                 handler.PlatformView.BackgroundColor = UIKit.UIColor.Clear;
+                handler.PlatformView.TextAlignment = UIKit.UITextAlignment.Right;
                 handler.PlatformView.BorderStyle = UIKit.UITextBorderStyle.None;
                 handler.PlatformView.Layer.BorderWidth = 0;
 #endif

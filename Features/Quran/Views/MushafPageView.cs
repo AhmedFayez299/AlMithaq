@@ -28,6 +28,16 @@ public sealed class MushafPageView : ContentView
 #endif
     public MushafPageView()
     {
+#if IOS
+        _web.HandlerChanged += (_, _) => ConfigureViewport();
+        _web.SizeChanged += async (_, _) =>
+        {
+            ConfigureViewport();
+            if (!_ready) return;
+            try { await EvaluateScriptAsync("(window.dispatchEvent(new Event('resize')), window.scrollTo(0,0), true)"); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+        };
+#endif
         var retry = Ui.AsyncButton("إعادة فتح الصفحة", () => ShowAsync(_requestedPage, _surah, _ayah), true);
         _overlay = Ui.Stack(_busy, _message, retry); _overlay.VerticalOptions = LayoutOptions.Center; _overlay.HorizontalOptions = LayoutOptions.Center;
         _surface.Add(_web); _surface.Add(_overlay); Content = _surface;
@@ -70,6 +80,24 @@ public sealed class MushafPageView : ContentView
         Paint();
     }
 #if IOS
+    private void ConfigureViewport()
+    {
+        if (_web.Handler?.PlatformView is not WebKit.WKWebView native) return;
+        if (_surface.Handler?.PlatformView is UIKit.UIView surface && surface.Window is { } window)
+        {
+            var bounds = surface.ConvertRectToView(surface.Bounds, window);
+            var top = Math.Max(0, (double)(window.SafeAreaInsets.Top - bounds.Top));
+            var bottom = Math.Max(0, (double)(bounds.Bottom - (window.Bounds.Height - window.SafeAreaInsets.Bottom)));
+            if (Math.Abs(_surface.Padding.Top - top) > .5 || Math.Abs(_surface.Padding.Bottom - bottom) > .5)
+                _surface.Padding = new Thickness(0, top, 0, bottom);
+        }
+        native.ScrollView.ContentInsetAdjustmentBehavior = UIKit.UIScrollViewContentInsetAdjustmentBehavior.Never;
+        native.ScrollView.ContentInset = UIKit.UIEdgeInsets.Zero;
+        native.ScrollView.ScrollIndicatorInsets = UIKit.UIEdgeInsets.Zero;
+        native.ScrollView.ScrollEnabled = false;
+        native.ScrollView.Bounces = false;
+        native.ScrollView.SetContentOffset(CoreGraphics.CGPoint.Empty, false);
+    }
     private async Task<string> EvaluateScriptAsync(string script)
     {
         if (_web.Handler?.PlatformView is not WebKit.WKWebView native) return "";

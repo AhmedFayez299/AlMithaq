@@ -51,6 +51,9 @@ public static class Ui
         TextColor = Ink, FontAttributes = bold ? FontAttributes.Bold : FontAttributes.None,
         LineBreakMode = LineBreakMode.WordWrap
         };
+#if IOS
+        label.FlowDirection = FlowDirection.RightToLeft;
+#endif
         ThemeProperty(label, Microsoft.Maui.Controls.Label.TextColorProperty, "AppInk"); return label;
     }
     public static Button Button(string text, Action action, bool secondary = false)

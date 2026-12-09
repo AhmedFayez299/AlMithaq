@@ -11,8 +11,36 @@ public sealed class RecitationMediaElement : MediaElement
             FindPlayer(group) is global::AndroidX.Media3.ExoPlayer.IExoPlayer player)
             player.SeekParameters = global::AndroidX.Media3.ExoPlayer.SeekParameters.Exact;
 #endif
+#if IOS
+        return SeekReadyAsync(position);
+#else
         return SeekTo(position);
+#endif
     }
+#if IOS
+    private async Task SeekReadyAsync(TimeSpan position)
+    {
+        var source = Source;
+        for (var attempt = 0; attempt < 200; attempt++)
+        {
+            if (!ReferenceEquals(source, Source) || Handler is null) return;
+            if (Handler.PlatformView is UIKit.UIView view && FindPlayer(view) is { } player)
+            {
+                if (player.Status == AVFoundation.AVPlayerStatus.Failed)
+                    throw new InvalidOperationException("تعذر تجهيز ملف التلاوة.");
+                if (player.Status == AVFoundation.AVPlayerStatus.ReadyToPlay &&
+                    player.CurrentItem?.Status == AVFoundation.AVPlayerItemStatus.ReadyToPlay)
+                {
+                    await player.SeekAsync(CoreMedia.CMTime.FromSeconds(Math.Max(0, position.TotalSeconds), 1000),
+                        CoreMedia.CMTime.Zero, CoreMedia.CMTime.Zero);
+                    return;
+                }
+            }
+            await Task.Delay(50);
+        }
+        throw new InvalidOperationException("لم يجهز مشغل التلاوة بعد. أعد المحاولة.");
+    }
+#endif
     public double DurationMilliseconds
     {
         get

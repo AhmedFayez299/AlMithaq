@@ -23,6 +23,14 @@ internal sealed class SelfReviewAudio : IDisposable
             try { var amplitude = _recorder.MaxAmplitude; _peak = Math.Max(_peak, amplitude); return Math.Clamp(amplitude / 10000d, 0, 1); }
             catch (Java.Lang.IllegalStateException) { }
         }
+#elif IOS
+        if (IsRecording && _iosRecorder is not null)
+        {
+            _iosRecorder.UpdateMeters();
+            var level = Math.Pow(10, _iosRecorder.PeakPower(0) / 20d);
+            _peak = Math.Max(_peak, (int)(level * 32767));
+            return Math.Clamp(level * 3, 0, 1);
+        }
 #endif
         return 0;
     }
@@ -59,6 +67,27 @@ internal sealed class SelfReviewAudio : IDisposable
         _listener?.Dispose(); _listener = null; _manager = null;
     }
 #endif
+#if IOS
+    private AVFoundation.AVAudioRecorder? _iosRecorder;
+    private AVFoundation.AVPlayer? _iosPlayer;
+    private bool _iosSession;
+    private void ActivateIosSession(bool record)
+    {
+        var session = AVFoundation.AVAudioSession.SharedInstance();
+        var error = session.SetCategory(record ? AVFoundation.AVAudioSessionCategory.PlayAndRecord : AVFoundation.AVAudioSessionCategory.Playback,
+            record ? AVFoundation.AVAudioSessionCategoryOptions.DefaultToSpeaker : (AVFoundation.AVAudioSessionCategoryOptions)0);
+        if (error is not null) throw new IOException(error.LocalizedDescription);
+        session.SetActive(true, out error);
+        if (error is not null) throw new IOException(error.LocalizedDescription);
+        _iosSession = true;
+    }
+    private void ReleaseIosSession()
+    {
+        if (!_iosSession) return;
+        _iosSession = false;
+        AVFoundation.AVAudioSession.SharedInstance().SetActive(false, AVFoundation.AVAudioSessionSetActiveOptions.NotifyOthersOnDeactivation, out _);
+    }
+#endif
     public void StartRecording()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -79,8 +108,26 @@ internal sealed class SelfReviewAudio : IDisposable
             IsRecording = true; _peak = 0; _clock.Restart(); Changed?.Invoke();
         }
         catch { ReleaseRecorder(); ReleaseFocus(); Discard(); throw; }
+#elif IOS
+        var root = Path.Combine(FileSystem.CacheDirectory, "self-review"); Directory.CreateDirectory(root);
+        RecordingPath = Path.Combine(root, Guid.NewGuid().ToString("N") + ".m4a");
+        try
+        {
+            ActivateIosSession(true);
+            using var url = Foundation.NSUrl.FromFilename(RecordingPath);
+            _iosRecorder = AVFoundation.AVAudioRecorder.Create(url, new AVFoundation.AudioSettings
+            {
+                Format = AudioToolbox.AudioFormatType.MPEG4AAC,
+                SampleRate = 44100, NumberChannels = 1, EncoderBitRate = 64000
+            }, out var error);
+            if (_iosRecorder is null || error is not null) throw new IOException(error?.LocalizedDescription ?? "تعذر إنشاء التسجيل.");
+            _iosRecorder.MeteringEnabled = true;
+            if (!_iosRecorder.PrepareToRecord() || !_iosRecorder.Record()) throw new IOException("تعذر بدء تسجيل الميكروفون.");
+            IsRecording = true; _peak = 0; _clock.Restart(); Changed?.Invoke();
+        }
+        catch { _iosRecorder?.Dispose(); _iosRecorder = null; ReleaseIosSession(); Discard(); throw; }
 #else
-        throw new NotSupportedException("التسجيل متاح حاليًا في نسخة أندرويد.");
+        throw new NotSupportedException("التسجيل غير متاح على هذا الجهاز.");
 #endif
     }
     public bool StopRecording()
@@ -92,6 +139,10 @@ internal sealed class SelfReviewAudio : IDisposable
         try { _recorder?.Stop(); valid = RecordingPath is not null && new FileInfo(RecordingPath).Length > 100 && RecordedDuration.TotalSeconds >= 1; }
         catch (Exception ex) { Debug.WriteLine(ex); }
         finally { ReleaseRecorder(); ReleaseFocus(); }
+#elif IOS
+        try { _iosRecorder?.Stop(); valid = RecordingPath is not null && File.Exists(RecordingPath) && new FileInfo(RecordingPath).Length > 100 && RecordedDuration.TotalSeconds >= 1; }
+        catch (Exception ex) { Debug.WriteLine(ex); }
+        finally { _iosRecorder?.Dispose(); _iosRecorder = null; ReleaseIosSession(); }
 #endif
         if (!valid) Discard(); Changed?.Invoke(); return valid;
     }
@@ -136,8 +187,36 @@ internal sealed class SelfReviewAudio : IDisposable
         }
         catch (OperationCanceledException) { }
         catch { if (ReferenceEquals(_player, player)) StopPlayback(); throw; }
+#elif IOS
+        var load = _playLoad = new(); var ct = load.Token;
+        using var url = Path.IsPathRooted(source) ? Foundation.NSUrl.FromFilename(source) : new Foundation.NSUrl(source);
+        var player = _iosPlayer = AVFoundation.AVPlayer.FromUrl(url);
+        try
+        {
+            Loading = true; Playing = kind; Changed?.Invoke(); ActivateIosSession(false);
+            var deadline = DateTime.UtcNow.AddSeconds(25);
+            while (player.CurrentItem?.Status != AVFoundation.AVPlayerItemStatus.ReadyToPlay)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (player.Status == AVFoundation.AVPlayerStatus.Failed || player.CurrentItem?.Status == AVFoundation.AVPlayerItemStatus.Failed || DateTime.UtcNow > deadline)
+                    throw new IOException("تعذر تجهيز الصوت. تحقق من الاتصال ثم أعد المحاولة.");
+                await Task.Delay(80, ct);
+            }
+            var duration = player.CurrentItem.Duration.Seconds * 1000;
+            if (double.IsFinite(duration) && (start >= duration || end is { } finish && finish > duration + 1500)) throw new IOException("توقيت المقطع لا يطابق التسجيل.");
+            if (start > 0) await player.SeekAsync(CoreMedia.CMTime.FromSeconds(start / 1000d, 1000), CoreMedia.CMTime.Zero, CoreMedia.CMTime.Zero);
+            ct.ThrowIfCancellationRequested(); player.Play(); Loading = false; Changed?.Invoke();
+            while (!ct.IsCancellationRequested && ReferenceEquals(_iosPlayer, player))
+            {
+                var position = player.CurrentTime.Seconds * 1000;
+                if (end is { } limit && position >= limit || double.IsFinite(duration) && position >= duration - 50) { StopPlayback(); return; }
+                await Task.Delay(80, ct);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch { if (ReferenceEquals(_iosPlayer, player)) StopPlayback(); throw; }
 #else
-        await Task.CompletedTask; throw new NotSupportedException("المراجعة الصوتية متاحة حاليًا على أندرويد.");
+        await Task.CompletedTask; throw new NotSupportedException("المراجعة الصوتية غير متاحة على هذا الجهاز.");
 #endif
     }
     public void StopPlayback()
@@ -148,6 +227,10 @@ internal sealed class SelfReviewAudio : IDisposable
         var player = _player; _player = null;
         if (player is not null) { try { player.Release(); } finally { player.Dispose(); } }
         if (!IsRecording) ReleaseFocus();
+#elif IOS
+        var player = _iosPlayer; _iosPlayer = null;
+        player?.Pause(); player?.Dispose();
+        if (!IsRecording) ReleaseIosSession();
 #endif
         Playing = null; Loading = false; Changed?.Invoke();
     }

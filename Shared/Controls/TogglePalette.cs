@@ -18,7 +18,7 @@ public static class TogglePalette
         if(toggle.Handler?.PlatformView is not UIKit.UISwitch native)return;
         var off=AppAppearance.IsDark?UIKit.UIColor.FromRGB(97,127,112):UIKit.UIColor.FromRGB(128,153,138);
         native.OnTintColor=AppAppearance.IsDark?UIKit.UIColor.FromRGB(131,216,181):UIKit.UIColor.FromRGB(23,107,87);
-        native.ThumbTintColor=UIKit.UIColor.FromRGB(255,248,236);native.TintColor=off;native.BackgroundColor=toggle.IsToggled?UIKit.UIColor.Clear:off;
+        native.ThumbTintColor=UIKit.UIColor.FromRGB(255,248,236);native.TintColor=off;native.BackgroundColor=UIKit.UIColor.Clear;
         native.Layer.CornerRadius=16;native.ClipsToBounds=true;
 #endif
     }
