@@ -356,6 +356,22 @@ public sealed class KinshipPage:ContentPage
         fitrDate.DateSelected+=(_,_)=>{state.FitrDate=fitrDate.Date;Save();};adhaDate.DateSelected+=(_,_)=>{state.AdhaDate=adhaDate.Date;Save();};
         Toggle("تذكير عيد الفطر",state.Fitr,v=>state.Fitr=v,fitrDate);Toggle("تذكير عيد الأضحى",state.Adha,v=>state.Adha=v,adhaDate);
         var eidTime=new TimePicker{Time=TimeSpan.FromMinutes(state.EidMinute),Format="hh:mm tt"};eidTime.PropertyChanged+=(_,e)=>{if(e.PropertyName==nameof(TimePicker.Time)&&eidTime.Time is {} t){state.EidMinute=(int)t.TotalMinutes;Save();}};
+#if IOS
+        foreach (var date in new[] { fitrDate, adhaDate })
+        {
+            Ui.ThemeProperty(date, DatePicker.TextColorProperty, "AppInk");
+            date.FontFamily = "Almarai-Regular"; date.FontSize = 14;
+            date.MinimumHeightRequest = date.HeightRequest = 44;
+            date.HorizontalOptions = LayoutOptions.Fill;
+        }
+        foreach (var time in new[] { fridayTime, eidTime })
+        {
+            Ui.ThemeProperty(time, TimePicker.TextColorProperty, "AppInk");
+            time.FontFamily = "Almarai-Regular"; time.FontSize = 14;
+            time.MinimumHeightRequest = time.HeightRequest = 44;
+            time.HorizontalOptions = LayoutOptions.Fill;
+        }
+#endif
         eidFields.Add(Ui.Label("وقت تذكير العيد",14,true));eidFields.Add(eidTime);eidFields.Add(Ui.Label("موعدا العيد محسوبان بتقويم أم القرى، وقد يختلفان في بلدك. يمكنك تعديل التاريخ للموسم القادم؛ راجع إعلان الجهة الرسمية في بلدك.",12));body.Add(eidFields);
         var pick=new ChoicePicker{ItemsSource=new[]{"رسالة متنوعة حسب المناسبة","من مفضلتي إن وجدت"},SelectedIndex=state.FavoriteReminders?1:0};pick.SelectedIndexChanged+=(_,_)=>{state.FavoriteReminders=pick.SelectedIndex==1;Save();};body.Add(Ui.Label("الرسالة المقترحة عند فتح التذكير",14,true));body.Add(pick);
         body.Add(Ui.Label("التنبيه يفتح القسم، وأنت تختار المستلم وتؤكد الإرسال. التذكيرات محلية وقد تتأخر حسب إعدادات الهاتف. تُحدّث المواعيد عند فتح التطبيق.",12));body.Add(status);
