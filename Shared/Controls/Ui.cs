@@ -166,6 +166,9 @@ public static class Ui
     }
     public static void Page(ContentPage page, string title, bool nativeHeader = true)
     {
+#if IOS
+        AlMithaq.Platforms.iOS.PageBackGesture.Attach(page);
+#endif
         page.Loaded += (_, _) => PageContentZoom.Attach(page);
 #if ANDROID
         page.SafeAreaEdges = SafeAreaEdges.All;

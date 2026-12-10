@@ -79,6 +79,10 @@ public sealed class BrandLaunchPage : ContentPage
 #endif
             // Build the managed home/menu tree during the intro, not after its final frame.
             var root = _preparedRoot ??= _createRoot();
+#if IOS
+            if (root is AppShell shell && shell.CurrentPage is HomePage home)
+                await home.PreparePrayerClockAsync();
+#endif
             await Task.WhenAll(animation, artworkReady).WaitAsync(attempt.Token);
             if (Window is not { } window || window.Page != this) return;
             attempt.Token.ThrowIfCancellationRequested();

@@ -7,7 +7,6 @@ namespace AlMithaq;
 public sealed class AppNavigator(IServiceProvider services) : IAppNavigator, IDisposable
 {
     private readonly Dictionary<string, ContentPage> _pages = [];
-    private readonly Core.Logic.NavigationHistory _history = new();
     private readonly SemaphoreSlim _navigation = new(1, 1);
     private AppShell? _host;
     private bool _disposed;
@@ -18,7 +17,8 @@ public sealed class AppNavigator(IServiceProvider services) : IAppNavigator, IDi
     public void Attach(AppShell host)
     {
         _host = host;
-        _history.Visit("home");
+        host.Popped += (_, _) => NotifyCurrent();
+        host.PoppedToRoot += (_, _) => NotifyCurrent();
     }
 
     public Task GoToAsync(string route) => MainThread.InvokeOnMainThreadAsync(() => NavigateAsync(route));
@@ -54,8 +54,13 @@ public sealed class AppNavigator(IServiceProvider services) : IAppNavigator, IDi
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_host is null) return;
-            var remember = route is not null;
-            route = route?.Trim('/') ?? _history.Back();
+            if (route is null)
+            {
+                await _host.CloseMenuAsync();
+                if (_host.Navigation.NavigationStack.Count > 1) await _host.PopAsync(true);
+                return;
+            }
+            route = route.Trim('/');
             await _host.CloseMenuAsync();
             var page = Resolve(route);
             if(page is AlMithaq.Features.Kinship.KinshipPage kinship)kinship.ApplyRequest();
@@ -67,22 +72,22 @@ public sealed class AppNavigator(IServiceProvider services) : IAppNavigator, IDi
             if (_host.CurrentPage != page)
             {
                 if (_host.Navigation.NavigationStack.Contains(page))
-                    {
-                        if (_host.CurrentPage is AlMithaq.Features.Hadith.HadithDetailPage)
-                        { while (_host.CurrentPage != page && _host.Navigation.NavigationStack.Count > 1) await _host.PopAsync(false); }
-                        else await _host.PopToRootAsync(false);
-                    }
-                else
                 {
-                    await _host.PushAsync(page, false);
-                    foreach (var old in _host.Navigation.NavigationStack.Skip(1).Where(p => p != page).ToArray())
-                        _host.Navigation.RemovePage(old);
+                    while (_host.CurrentPage != page && _host.Navigation.NavigationStack.Count > 1)
+                        await _host.PopAsync(false);
                 }
+                else await _host.PushAsync(page, true);
             }
-            if (remember) _history.Visit(route);
             Navigated?.Invoke(route);
         }
         finally { _navigation.Release(); }
+    }
+
+    private void NotifyCurrent()
+    {
+        if (_host is null) return;
+        var route = _pages.FirstOrDefault(pair => ReferenceEquals(pair.Value, _host.CurrentPage)).Key;
+        if (route is not null) Navigated?.Invoke(route);
     }
 
     public void Dispose() { _disposed = true; _host = null; _pages.Clear(); Navigated = null; }

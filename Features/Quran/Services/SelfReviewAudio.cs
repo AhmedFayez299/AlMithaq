@@ -221,6 +221,7 @@ internal sealed class SelfReviewAudio : IDisposable
         var load = _playLoad = new(); var ct = load.Token;
         using var url = Path.IsPathRooted(source) ? Foundation.NSUrl.FromFilename(source) : new Foundation.NSUrl(source);
         var player = _iosPlayer = AVFoundation.AVPlayer.FromUrl(url);
+        player.AudiovisualBackgroundPlaybackPolicy = AVFoundation.AVPlayerAudiovisualBackgroundPlaybackPolicy.ContinuesIfPossible;
         try
         {
             Loading = true; Playing = kind; Changed?.Invoke(); ActivateIosSession(false);

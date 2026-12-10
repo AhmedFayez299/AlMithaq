@@ -87,6 +87,13 @@ public static class ControlMappings
                 handler.PlatformView.BackgroundTintList = Android.Content.Res.ColorStateList.ValueOf(Android.Graphics.Color.Transparent);
 #elif IOS
                 handler.PlatformView.BackgroundColor = UIKit.UIColor.Clear;
+                if (view is DatePicker picker)
+                {
+                    Shared.Controls.Ui.ThemeProperty(picker, DatePicker.TextColorProperty, "AppInk");
+                    picker.MinimumHeightRequest = 44;
+                    if (picker.HeightRequest < 0) picker.HeightRequest = 44;
+                }
+                handler.PlatformView.TextAlignment = UIKit.UITextAlignment.Right;
 #endif
             });
 
@@ -96,6 +103,13 @@ public static class ControlMappings
                 handler.PlatformView.BackgroundTintList = Android.Content.Res.ColorStateList.ValueOf(Android.Graphics.Color.Transparent);
 #elif IOS
                 handler.PlatformView.BackgroundColor = UIKit.UIColor.Clear;
+                if (view is TimePicker picker)
+                {
+                    Shared.Controls.Ui.ThemeProperty(picker, TimePicker.TextColorProperty, "AppInk");
+                    picker.MinimumHeightRequest = 44;
+                    if (picker.HeightRequest < 0) picker.HeightRequest = 44;
+                }
+                handler.PlatformView.TextAlignment = UIKit.UITextAlignment.Right;
 #endif
             });
 

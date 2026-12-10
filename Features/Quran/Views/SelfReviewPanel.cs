@@ -193,7 +193,11 @@ internal sealed class SelfReviewPanel : ContentView, IDisposable
         { if (files[i] == _audio.RecordingPath) _audio.Discard(); File.Delete(files[i]); Refresh(); }
     }
     private Task ErrorAsync(string message) => _disposed ? Task.CompletedTask : PopupSheet.AlertAsync(_owner, "المراجعة الصوتية", message, "حسنًا");
-    private void Deactivated(object? sender, EventArgs e) { if (!_permissionPending) { _audio.StopRecording(); if (_audio.Playing != "reader") Stop(); Refresh(); } }
+    private void Deactivated(object? sender, EventArgs e) { if (!_permissionPending) { _audio.StopRecording();
+#if !IOS
+        if (_audio.Playing != "reader") Stop();
+#endif
+ Refresh(); } }
     public void Dispose()
     {
         if (_disposed) return; _disposed = true; if (_window is not null) _window.Deactivated -= Deactivated;

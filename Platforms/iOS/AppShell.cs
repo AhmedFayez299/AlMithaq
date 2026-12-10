@@ -10,18 +10,46 @@ public sealed class AppShell : Microsoft.Maui.Controls.NavigationPage
     private readonly AppNavigator _navigator;
     private ContentPage? _menu;
     private bool _openingMenu;
+    private BackGestureDelegate? _backGestureDelegate;
+    private sealed class BackGestureDelegate(UIKit.UINavigationController navigation, Func<bool> allowsBack) : UIKit.UIGestureRecognizerDelegate
+    {
+        public override bool ShouldBegin(UIKit.UIGestureRecognizer recognizer) =>
+            allowsBack() && navigation.ViewControllers is { Length: > 1 } && navigation.PresentedViewController is null &&
+            navigation.TopViewController?.IsBeingDismissed != true;
+    }
+    private static UIKit.UINavigationController? FindNavigation(UIKit.UIViewController? controller)
+    {
+        if (controller is UIKit.UINavigationController navigation) return navigation;
+        if (controller is null) return null;
+        foreach (var child in controller.ChildViewControllers)
+            if (FindNavigation(child) is { } found) return found;
+        return null;
+    }
+    private void UpdateBackGesture()
+    {
+        var navigation = FindNavigation((Window?.Handler?.PlatformView as UIKit.UIWindow)?.RootViewController);
+        if (navigation?.InteractivePopGestureRecognizer is not { } gesture) return;
+        _backGestureDelegate ??= new BackGestureDelegate(navigation, () => CurrentPage is not QuranPage);
+        gesture.Delegate = _backGestureDelegate;
+        gesture.Enabled = CurrentPage is not QuranPage && Navigation.NavigationStack.Count > 1;
+    }
     public AppShell(AppNavigator navigator) : base(navigator.CreateHome())
     {
         _navigator = navigator;
         BarBackgroundColor = Ui.Green; BarTextColor = Colors.White; Ui.ThemeProperty(this,BackgroundColorProperty,"AppPaper");
         FlowDirection = FlowDirection.LeftToRight;
         navigator.Attach(this);
+        Pushed += (_, _) => Dispatcher.Dispatch(UpdateBackGesture);
+        Popped += (_, _) => Dispatcher.Dispatch(UpdateBackGesture);
+        PoppedToRoot += (_, _) => Dispatcher.Dispatch(UpdateBackGesture);
+        HandlerChanged += (_, _) => Dispatcher.Dispatch(UpdateBackGesture);
     }
 
     private bool _checkedLaunchRequests;
     protected override void OnAppearing()
     {
         base.OnAppearing();
+        Dispatcher.Dispatch(UpdateBackGesture);
 
         if (Window is { } window) _ = Platforms.iOS.AppStoreUpdates.CheckAsync(window);
         if (_checkedLaunchRequests) return;

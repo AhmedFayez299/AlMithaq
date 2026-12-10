@@ -845,6 +845,13 @@ public partial class QuranPage : ContentPage
     private async Task PlayAsync(QuranVerse v, bool reset)
     {
         StartupTrace.Write("Audio play: " + v.Key);
+#if IOS
+        var audioSession = AVFoundation.AVAudioSession.SharedInstance();
+        var audioError = audioSession.SetCategory(AVFoundation.AVAudioSessionCategory.Playback);
+        if (audioError is not null) throw new IOException(audioError.LocalizedDescription);
+        audioSession.SetActive(true, out audioError);
+        if (audioError is not null) throw new IOException(audioError.LocalizedDescription);
+#endif
         if (reset)
         {
             _readingFollow.PlaybackRequested(); _readingAnchor = v; _store.SavePosition(v);

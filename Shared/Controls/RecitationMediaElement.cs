@@ -4,6 +4,16 @@ namespace AlMithaq.Shared.Controls;
 
 public sealed class RecitationMediaElement : MediaElement
 {
+#if IOS
+    public RecitationMediaElement()
+    {
+        MediaOpened += (_, _) =>
+        {
+            if (Handler?.PlatformView is UIKit.UIView view && FindPlayer(view) is { } player)
+                player.AudiovisualBackgroundPlaybackPolicy = AVFoundation.AVPlayerAudiovisualBackgroundPlaybackPolicy.ContinuesIfPossible;
+        };
+    }
+#endif
     public Task SeekExactlyAsync(TimeSpan position)
     {
 #if ANDROID

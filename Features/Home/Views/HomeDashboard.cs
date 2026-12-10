@@ -107,6 +107,10 @@ public partial class HomePage : ContentPage
         _date.MaxLines = _gregorianDate.MaxLines = 1;
         _date.HorizontalTextAlignment = TextAlignment.End;
         _gregorianDate.HorizontalTextAlignment = TextAlignment.Start;
+#if IOS
+        _date.FlowDirection = _gregorianDate.FlowDirection = FlowDirection.LeftToRight;
+        _date.HorizontalOptions = _gregorianDate.HorizontalOptions = LayoutOptions.Fill;
+#endif
         var dates = new Grid { FlowDirection = FlowDirection.LeftToRight, ColumnSpacing = 8, ColumnDefinitions = { new(GridLength.Star), new(GridLength.Star) } };
         dates.Add(_gregorianDate); dates.Add(_date, 1);
         var dateCard = HomeCard(dates); dateCard.Padding = new Thickness(12, 7);
@@ -391,8 +395,13 @@ public partial class HomePage : ContentPage
         StartupTrace.Write("Home dispatcher ready");
         _timer = Dispatcher.CreateTimer(); _timer.Interval = TimeSpan.FromSeconds(1); _timer.Tick += Tick; _timer.Start();
         StartupTrace.Write("Home timer started");
+#if IOS
+        await UpdateAsync();
+        _ = RefreshIosLocationNameAsync();
+#else
         await _locations.RefreshNameAsync(CancellationToken.None);
         await UpdateAsync();
+#endif
         StartupTrace.Write("Home clock updated");
         await RefreshDailyContentAsync();
         try { await RefreshExtraSectionsAsync(); } catch(Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
@@ -407,6 +416,13 @@ public partial class HomePage : ContentPage
             _homeSalawatToggle.IsToggled = AlMithaq.Features.Salawat.Services.SalawatSettings.Enabled && ReminderAccess.State.Ready;
         } finally { _syncHomeSalawat = false; }
     }
+#if IOS
+    private async Task RefreshIosLocationNameAsync()
+    {
+        try { await _locations.RefreshNameAsync(CancellationToken.None); if (_active) await UpdateAsync(); }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+    }
+#endif
     private async Task ShowHomePromptsAsync()
     {
 #if ANDROID || IOS
@@ -494,6 +510,13 @@ public partial class HomePage : ContentPage
             await ShowPendingWirdAsync();
         }
     }
+#if IOS
+    internal async Task PreparePrayerClockAsync()
+    {
+        var wasActive = _active; _active = true;
+        try { await UpdateAsync(); } finally { _active = wasActive; }
+    }
+#endif
     private async Task UpdateAsync()
     {
         if (_updating || !_active) return; _updating = true;
