@@ -165,7 +165,7 @@ public sealed class ReciterSelectionPage : ContentPage
             native.Context?.GetSystemService(global::Android.Content.Context.InputMethodService) is global::Android.Views.InputMethods.InputMethodManager keyboard)
             keyboard.HideSoftInputFromWindow(native.WindowToken, global::Android.Views.InputMethods.HideSoftInputFlags.None);
 #elif IOS
-        if (_search.Handler?.PlatformView is UIKit.UIView native) native.EndEditing(true);
+        if (_search.Handler?.PlatformView is UIKit.UIView native) UIKit.UIView_UITextField.EndEditing(native, true);
 #endif
     }
     private void ToggleSearch(){_searchHost.IsVisible=!_searchHost.IsVisible;_searchToggle.Text=_searchHost.IsVisible?"\uf00d":"\uf002";SemanticProperties.SetDescription(_searchToggle,_searchHost.IsVisible?"إغلاق بحث القراء":"البحث في القراء");if(_searchHost.IsVisible)_search.Focus();else{_search.Unfocus();_search.Text="";}}

@@ -225,7 +225,7 @@
     <Error Condition="'$(AndroidNETSdkVersion)' != '' and $([MSBuild]::VersionLessThan('$(AndroidNETSdkVersion)', '36.1.118'))" Text="Store releases require .NET for Android 36.1.118 or later for supported R8 obfuscation. Current: $(AndroidNETSdkVersion)." />
   </Target>
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-ios'">
-    <AlternativeAppIcon Include="SeasonRamadan;SeasonFitr;SeasonAdha;SeasonMawlid" />
+    <AlternateAppIcon Include="SeasonRamadan;SeasonFitr;SeasonAdha;SeasonMawlid" />
     <ImageAsset Remove="Platforms/iOS/Assets.xcassets/**/*" />
     <ImageAsset Include="Platforms/iOS/Assets.xcassets/**/*" />
   </ItemGroup>
