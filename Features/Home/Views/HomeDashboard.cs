@@ -163,17 +163,17 @@ public partial class HomePage : ContentPage
         // Share the full row for arranging the 88-unit hit target; its translated end is at 58.
         // The name therefore receives the reclaimed 30 units without moving the right inset.
         place.Add(locateHost); Grid.SetColumnSpan(locateHost, 2); place.Add(_locationName, 1);
-        // Anchor the footer to a fixed row, independently of native font metrics and loading.
+        // Reserve the full countdown line before the fixed footer; allow extra height for OEM font metrics.
         var prayerText = new Grid
         {
-            RowDefinitions = { new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star), new(44) },
+            RowDefinitions = { new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto), new(44) },
             RowSpacing = 1, Padding = new Thickness(8, 4, 14, 0), FlowDirection = FlowDirection.RightToLeft
         };
         prayerText.Add(prayerLabel); prayerText.Add(_prayerName, 0, 1); prayerText.Add(_prayer, 0, 2);
         prayerText.Add(_remaining, 0, 3); prayerText.Add(place, 0, 4);
         var hero = new Grid
         {
-            FlowDirection = FlowDirection.LeftToRight, HeightRequest = 147.2,
+            FlowDirection = FlowDirection.LeftToRight, MinimumHeightRequest = 147.2,
             ColumnDefinitions = { new(new GridLength(.46, GridUnitType.Star)), new(new GridLength(.54, GridUnitType.Star)) }
         };
         var prayerBackdrop = new HomePhotoArt();

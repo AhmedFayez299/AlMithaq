@@ -1,4 +1,4 @@
-﻿using AlMithaq.Core.Abstractions;
+using AlMithaq.Core.Abstractions;
 using AlMithaq.Core.Models;
 using AlMithaq.Features.PrayerTimes.Services;
 using AlMithaq.Features.Quran.Services;
@@ -198,6 +198,7 @@ public sealed class SettingsPage : ContentPage
                 Ui.Label("النص والعلامات لا تتأثر بالحذف. تحتاج التلاوات والتفسير الإنترنت أول مرة فقط.", 11)),
             Section("العلامات والملاحظات", "حفظ نسخة من علاماتك أو استعادتها", "\uf02e", Ui.AsyncButton("تصدير نسخة", ExportAsync, true), Ui.AsyncButton("استيراد نسخة", ImportAsync, true)),
             Section("شارك الميثاق", "أرسل رابط البرنامج لمن تحب", "\uf1e0", Ui.Label("لحظات تقربك... وتملأ يومك طمأنينة", 12), Ui.AsyncButton("مشاركة رابط البرنامج", ShareAppAsync, true)));
+
         stack.Padding = new Thickness(16, 12, 16, 24); stack.Spacing = 6;
         _scroll.Content = stack; Content = _scroll;
     }

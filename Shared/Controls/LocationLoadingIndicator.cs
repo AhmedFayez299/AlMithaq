@@ -30,15 +30,15 @@ public sealed class LocationLoadingIndicator : GraphicsView, IDrawable
         if (!_running || Handler is null || _timer is not null) return;
         _timer = Dispatcher.CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(33);
-        _timer.Tick += Frame;
+        _timer.Tick += OnFrame;
         _timer.Start();
     }
-    private void Frame(object? sender, EventArgs e) => Invalidate();
+    private void OnFrame(object? sender, EventArgs e) => Invalidate();
     private void StopTimer()
     {
         if (_timer is null) return;
         _timer.Stop();
-        _timer.Tick -= Frame;
+        _timer.Tick -= OnFrame;
         _timer = null;
     }
     public void Draw(ICanvas canvas, RectF bounds)

@@ -3,17 +3,7 @@ namespace AlMithaq.Shared.Controls;
 
 public static class SeasonalAppearance
 {
-    public static AppSeason Current
-    {
-        get
-        {
-#if DEBUG
-            // Emulator QA only; absent from Release builds and never changes the device clock.
-            if (Enum.TryParse<AppSeason>(Preferences.Get("seasonal.preview", ""), true, out var preview)) return preview;
-#endif
-            return SeasonalCalendar.ForDate(DateTime.Now);
-        }
-    }
+    public static AppSeason Current => SeasonalCalendar.ForDate(DateTime.Now);
     public static string? Artwork(AppSeason season) => SeasonalCalendar.Key(season) is { } key ? $"season_{key}.png" : null;
     public static string? GreetingArtwork(int art) => art switch
     {

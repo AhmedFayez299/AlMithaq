@@ -91,3 +91,17 @@
 - Exact package installed 2026-12-20 16:28:52; cold launch,3 keyboard/city cycles,officialDabaa refresh,Qiyam clocks,network off/on,Quranreturn and visible five tabs passed. GPS and network restored. No AndroidRuntime crash in queried final log.
 - 604 Quran pages and hadith preserved;554 native ELF files16KB aligned;no background-location permission. Same arm64/ar/API30 delivery estimate115221683→89267705bytes;do not generalize one device estimate to all phones.
 - Android UI/scheduling and source checks are local evidence, not disappearance of Play recommendations. iOS native build/runtime not tested on Windows. Before future store release update the public privacy text using docs/PRAYER_LOCATION_PRIVACY_ADDITION.md; repeat release checks and validate Play results.
+
+## Release21 (1.1.17) preparation — 2026-12-26
+
+- Removed the seasonal preview settings, preview compile property, and date override. The final linked Release assembly contains neither the test UI title nor the seasonal.preview key; real annual seasonal logic remains.
+- AAB validated by bundletool: 120807795 bytes unsigned. Both arm64-v8a and x86_64 preserved. Device-specific download estimate for ARM64/ar/API36/density420: 92602745 bytes (88.31 MiB); not a universal Play download size.
+- 604 Quran pages, 61 compressed groups and reference assets match source. Hadith data and compact modern time-zone rules remain embedded; GeoTimeZone boundary payload absent. All 554 native ELF files passed 16KB alignment checks. No background location or microphone foreground-service permission.
+- R8 mapping proves execution: 685 renamed classes,193632 renamed members; dontobfuscate absent;81 required XML/manifest classes retained. This is not Google's coverage percentage or proof that Play warnings disappear.
+- Installed exact AAB payload (debug signing for QA only) on API30. Version21/1.1.17, lastUpdateTime2026-12-26 17:27:10; Home/settings/return opened. Countdown visible and preview settings absent in inspected screenshots. No Android15/16 runtime retest during this packaging; generic edge-to-edge recommendation previously remained on Play20 and may remain. Existing insets/Material implementations were not changed for21.
+- User confirmed privacy location addition was not yet published; supplied bilingual text in outputs/Privacy-Location-Addition.txt. Publishing this addition remains pending user confirmation. Do not claim coordinates always stay on-device.
+- Original upload-key signing and final signed-payload verification remain the final release step. No upload/publication performed.
+### Release21 signed result
+
+- Original upload certificate BC31673844D6753AD472EC1A7296C3DCEB9FA088806B70297150CE0ED51AD905 verified. Signed deliverable outputs/AlMithaq-1.1.17-v21.aab:121043946bytes, SHA2564e3a87297113c7a2650cd8d5f0270546cbbd265453c4a01bfb86c27ab494311a.
+- Signed AAB validated; every non-META-INF entry is byte-identical to the tested unsigned bundle. Signing did not change the app payload. No upload/publication performed. Native symbol/Play recommendations require Play Console evaluation; no promise of warning-free future bundles.
