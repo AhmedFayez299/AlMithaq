@@ -31,6 +31,37 @@ public sealed class OfficialTimetableClient
         }
     }
 
+    public async Task<OfficialPrayerDay> FetchDayAsync(EgyptPrayerCity city, DateOnly date, CancellationToken token = default)
+    {
+        using var get = new HttpRequestMessage(HttpMethod.Get, OfficialPrayerTableParser.DailySourceUrl);
+        var html = await ReadAsync(get, token);
+        // Explicitly select the city even when the default page already contains today's row.
+        var day = (date.ToDateTime(TimeOnly.MinValue) - new DateTime(2000, 1, 1)).Days;
+        if (!html.Contains("'" + day + "'", StringComparison.Ordinal))
+        {
+            var first = (new DateTime(date.Year, date.Month, 1) - new DateTime(2000, 1, 1)).Days;
+            html = await PostDailyAsync(html, city, "V" + first.ToString(System.Globalization.CultureInfo.InvariantCulture), token);
+        }
+        html = await PostDailyAsync(html, city, day.ToString(System.Globalization.CultureInfo.InvariantCulture), token);
+        return OfficialPrayerTableParser.ParseDaily(html, city, date);
+    }
+
+    private Task<string> PostDailyAsync(string html, EgyptPrayerCity city, string argument, CancellationToken token)
+    {
+        var form = OfficialPrayerTableParser.FormFields(html);
+        form["ctl00$placeholder1$DropDownList1"] = OfficialPrayerTableParser.CityFormValue(html, city);
+        form["__EVENTTARGET"] = "ctl00$placeholder1$Calendar1";
+        form["__EVENTARGUMENT"] = argument;
+        return PostAndReadAsync(form, token);
+    }
+
+    private async Task<string> PostAndReadAsync(Dictionary<string, string> form, CancellationToken token)
+    {
+        using var post = new HttpRequestMessage(HttpMethod.Post, OfficialPrayerTableParser.DailySourceUrl)
+            { Content = new FormUrlEncodedContent(form) };
+        return await ReadAsync(post, token);
+    }
+
     private async Task<string> ReadAsync(HttpRequestMessage request, CancellationToken token)
     {
         request.Headers.UserAgent.ParseAdd("Mozilla/5.0 (compatible; AlMithaq/1.1)");

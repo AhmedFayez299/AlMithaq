@@ -1,0 +1,27 @@
+<Project>
+  <!-- .NET Android #12942: incremental builds can omit AAPT2-generated XML keep rules.
+       Register them on every Release build; regenerate resources if the rules were cleaned. -->
+  <Target Name="AlMithaqPreserveAaptRulesForR8" BeforeTargets="_CreateBaseApkInputs"
+          Condition="'$(Configuration)' == 'Release' and '$(AndroidLinkTool)' == 'r8'">
+    <PropertyGroup>
+      <_AlMithaqAaptRules>$([System.IO.Path]::GetFullPath('$(IntermediateOutputPath)aapt_rules.txt'))</_AlMithaqAaptRules>
+      <_AlMithaqAaptInput>$(IntermediateOutputPath)proguard/almithaq-aapt-rules.input</_AlMithaqAaptInput>
+      <_CreateBaseApkInputs>$(_CreateBaseApkInputs);$(_AlMithaqAaptInput)</_CreateBaseApkInputs>
+    </PropertyGroup>
+    <MakeDir Directories="$(IntermediateOutputPath)proguard" />
+    <Touch Files="$(_AlMithaqAaptInput)" AlwaysCreate="true" Condition="!Exists('$(_AlMithaqAaptRules)')" />
+    <ItemGroup>
+      <ProguardConfiguration Include="$(_AlMithaqAaptRules)" />
+      <FileWrites Include="$(_AlMithaqAaptRules);$(_AlMithaqAaptInput);$(IntermediateOutputPath)android/*/aapt_rules.txt" />
+    </ItemGroup>
+  </Target>
+  <Target Name="AlMithaqVerifyAaptRulesForR8" BeforeTargets="_CalculateProguardConfigurationFiles"
+          Condition="'$(Configuration)' == 'Release' and '$(AndroidLinkTool)' == 'r8'">
+    <Error Condition="!Exists('$(_AlMithaqAaptRules)')" Text="Required AAPT2 XML keep rules are missing. Refusing to create an unsafe store package." />
+    <ItemGroup>
+      <ProguardConfiguration Remove="$(_AlMithaqAaptRules)" />
+      <ProguardConfiguration Include="$(_AlMithaqAaptRules)" />
+    </ItemGroup>
+    <Message Importance="High" Text="Verified AAPT2 XML keep rules for R8: $(_AlMithaqAaptRules)" />
+  </Target>
+</Project>

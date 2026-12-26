@@ -17,6 +17,7 @@ public partial class QuranPage : ContentPage
     private readonly Label _playerSurah=Ui.Label("القرآن الكريم",12,true), _playerReciter=Ui.Label("",11);
     private readonly Label _playerNotice=Ui.Label("",11);
     private bool _choosingReciter;
+    private Window? _readerWindow;
     private readonly Grid _readingArea = new();
     private Grid _readerLayout = null!;
     private readonly Grid _contentHost = new() { ClassId = "choice-host", SafeAreaEdges = SafeAreaEdges.None };
@@ -232,6 +233,7 @@ public partial class QuranPage : ContentPage
         grid.Add(top); grid.Add(readingArea, 0, 1); grid.Add(bottom, 0, 2); Grid.SetRowSpan(_settingsSheet, 3); grid.Add(_settingsSheet);
         Grid.SetRowSpan(_player, 3); grid.Add(_player); _player.InputTransparent = true; _player.VerticalOptions = LayoutOptions.End;
         _readerLayout = grid; _readerTop = top; _readerBottom = bottom; _volumePopup = volumeRow;
+        _readerLayout.HandlerChanged += (_, _) => UpdateReaderScreenAwake();
         _readerLayout.IsVisible = false; _contentHost.Add(_readerLayout); _contentHost.Add(_libraryHost); Content = _contentHost;
         _chapter.SelectionProvider = () => { ShowLibrary(); return Task.FromResult<int?>(null); };
         _mushaf.NativeViewportReady += (_, _) => { if (_active && _readerOpen && !_chromeVisible) SetSystemBars(true); };
@@ -308,8 +310,10 @@ public partial class QuranPage : ContentPage
         _player.StateChanged += (_, _) =>
         {
             StartupTrace.Write("Audio state: " + _player.CurrentState);
+            // A delayed native seek completion must not undo a newer user pause.
+            if (_sequence && _pauseRequested && _player.CurrentState == MediaElementState.Playing) _player.Pause();
             if (_sequence && !_pauseRequested && _player.CurrentState == MediaElementState.Playing) _playbackGate.Playing(_playbackToken);
-            _playToggle.Text = _sequence && !_pauseRequested && _player.CurrentState is MediaElementState.Playing or MediaElementState.Buffering ? "\uf04c" : "\uf04b";
+            _playToggle.Text = _sequence && !_pauseRequested && (_pendingChapterAyah is not null || _player.CurrentState is MediaElementState.Playing or MediaElementState.Buffering) ? "\uf04c" : "\uf04b";
         };
         _player.MediaOpened += async (_, _) => await GuardAsync(async () =>
         {
@@ -317,9 +321,10 @@ public partial class QuranPage : ContentPage
             var token = _playbackToken;
             if (!ValidateAudioPosition(_connected, ayah)) return;
             if (ayah > 1) await _player.SeekExactlyAsync(TimeSpan.FromMilliseconds(_connected.Timings[ayah - 1].Start));
-            if (_active && _sequence && !_pauseRequested && _playbackGate.IsCurrent(token))
+            if (!_active || !_sequence || !_playbackGate.IsCurrent(token)) return;
+            _pendingChapterAyah = null;
+            if (!_pauseRequested)
             {
-                _pendingChapterAyah = null;
                 _player.Play();
                 if (_current is not null) PresentPlayingVerse(_current);
             }
@@ -328,11 +333,15 @@ public partial class QuranPage : ContentPage
         _audioClock.Interval = TimeSpan.FromMilliseconds(100);
         _audioClock.Tick += async (_, _) => await GuardAsync(CheckConnectedPositionAsync);
         _player.PositionChanged += async (_, _) => await GuardAsync(CheckConnectedPositionAsync);
-        _player.MediaFailed += (_, _) =>
+        _player.MediaFailed += (_, error) =>
         {
             if (!_sequence) return;
+            RecitationDiagnostics.Record(ReciterId, _current?.Surah ?? 0, _current?.Ayah ?? 0,
+                _player.PositionMilliseconds, _connected?.Url, error.ErrorMessage);
+            var code = System.Text.RegularExpressions.Regex.Match(error.ErrorMessage ?? "", @"Error code:\s*(\d+)").Groups[1].Value;
             StopPlayback("media failed");
-            _playing.Text = "تعذر تشغيل التسجيل. تحقق من الاتصال أو جرّب قارئًا آخر.";
+            _playing.Text = "تعذرت متابعة التلاوة. اضغط تشغيل للمحاولة من موضعك." +
+                (code.Length == 0 ? "" : $" (رمز {code})");
         };
         void MatchAppTheme()
         {
@@ -365,6 +374,8 @@ public partial class QuranPage : ContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing(); _audioClock?.Start(); var sectionEntry = _sectionEntry; _sectionEntry = false; _active = true; _lifetime?.Dispose(); _lifetime = new();
+        TrackReaderWindow();
+        UpdateReaderScreenAwake();
         if (_choosingReciter) { SetChrome(_chromeVisible); return; }
         await GuardAsync(async () =>
         {
@@ -427,12 +438,51 @@ public partial class QuranPage : ContentPage
     }
     protected override void OnDisappearing()
     {
+        _active = false;
+        UpdateReaderScreenAwake();
+        UntrackReaderWindow();
         _audioClock?.Stop();
         ClosePlaybackSheet();
         HideVerseBar(); _settingsSheet.Hide();
-        DeviceDisplay.Current.KeepScreenOn = false;
         SetSystemBars(false);
-        _active = false; StopPlayback("reader disappeared"); if (!_choosingReciter) _mushaf.CancelPending(); _lifetime?.Cancel(); _searchCancellation?.Cancel(); _download?.Cancel(); base.OnDisappearing();
+        StopPlayback("reader disappeared"); if (!_choosingReciter) _mushaf.CancelPending(); _lifetime?.Cancel(); _searchCancellation?.Cancel(); _download?.Cancel(); base.OnDisappearing();
+    }
+    private void TrackReaderWindow()
+    {
+        if (ReferenceEquals(_readerWindow, Window)) return;
+        UntrackReaderWindow();
+        _readerWindow = Window;
+        if (_readerWindow is not null) _readerWindow.Resumed += ReaderWindowResumed;
+    }
+    private void UntrackReaderWindow()
+    {
+        if (_readerWindow is not null) _readerWindow.Resumed -= ReaderWindowResumed;
+        _readerWindow = null;
+    }
+    private void ReaderWindowResumed(object? sender, EventArgs e)
+    {
+        UpdateReaderScreenAwake();
+        // External video/recording activities can leave cached native insets/header bounds stale.
+        Dispatcher.Dispatch(() =>
+        {
+            if (!_active) return;
+            SetChrome(_chromeVisible);
+            BottomNavigation.RefreshViewport(this);
+        });
+    }
+    private void UpdateReaderScreenAwake()
+    {
+        // Reading owns the wake policy, independent of playback and modal-return paths.
+        var reading = _active && _readerOpen;
+        DeviceDisplay.Current.KeepScreenOn = reading;
+        _player.ShouldKeepScreenOn = reading;
+#if ANDROID
+        // A visible native reading view also holds the screen on if a media handler
+        // updates the activity window flags during prepare/pause/source replacement.
+        if (_readerLayout?.Handler?.PlatformView is global::Android.Views.View native)
+            native.KeepScreenOn = reading;
+#endif
+        StartupTrace.Write($"Reader screen awake: {reading}; active={_active}; reader={_readerOpen}");
     }
     private async Task GuardAsync(Func<Task> action)
     {
@@ -487,7 +537,7 @@ public partial class QuranPage : ContentPage
             _readerOpen = true; Title = "القرآن الكريم";
             _libraryHost.IsVisible = false; _readerLayout.IsVisible = true; SetChrome(false);
         }
-        DeviceDisplay.Current.KeepScreenOn = _active;
+        UpdateReaderScreenAwake();
         _changing = true; _chapter.SelectedIndex = anchor.Surah - 1; _changing = false;
         IEnumerable<QuranVerse> source = _mode.SelectedIndex switch { 1 => All.Where(v => v.Page == anchor.Page), 2 => All.Where(v => v.Juz == anchor.Juz), _ => _document.Chapters[anchor.Surah - 1].Verses };
         if (_mode.SelectedIndex == 3) source = All.Where(v => ReadingPage(v) == ReadingPage(anchor));
@@ -529,7 +579,7 @@ public partial class QuranPage : ContentPage
     {
         if (_document is null) return;
         HideVerseBar(); _settingsSheet.Hide(); StopPlayback("Quran index opened"); _mushaf.CancelPending();
-        _readerOpen = false; _returningModal = false; DeviceDisplay.Current.KeepScreenOn = false;
+        _readerOpen = false; _returningModal = false; UpdateReaderScreenAwake();
         SetChrome(true); Title = "فهرس القرآن الكريم";
         var position = _store.GetPosition();
         var resume = All.FirstOrDefault(v => v.Surah == position?.Surah && v.Ayah == position?.Ayah) ?? All.First();
@@ -684,13 +734,13 @@ public partial class QuranPage : ContentPage
         }
     }
     private string ShareText(QuranVerse v) => $"{v.Text}\n[{_document!.Chapters[v.Surah - 1].Name}: {v.Ayah}]\nTanzil.net — https://tanzil.net";
-    private Task TogglePlaybackAsync() => _sequence && !_pauseRequested && _player.CurrentState is MediaElementState.Playing or MediaElementState.Buffering
+    private Task TogglePlaybackAsync() => _sequence && !_pauseRequested
         ? PauseAsync() : PlayCurrentAsync();
     private Task StepAudioAsync(int direction)
     {
         if (_document is null || _shown.Count == 0) return Task.CompletedTask;
         if (_connected?.Timings.Length == 0)
-            return PopupSheet.AlertAsync(this, "توقيتات الآيات غير متاحة", "يعمل هذا التسجيل كسورة كاملة. اختر سورة أخرى من الفهرس أو قارئًا يدعم تحديد الآيات.", "حسنًا");
+            return PopupSheet.AlertAsync(this, "توقيتات الآيات غير متاحة", "هذا التسجيل دون توقيتات آيات. اختر تسجيلًا آخر أو قارئًا يدعم تحديد الآيات.", "حسنًا");
         var anchor = _sequence && _current is not null ? _current : VisibleReadingAnchor ?? _shown[0];
         var target = All.FirstOrDefault(v => v.Number == anchor.Number + direction);
         if (target is null) return Task.CompletedTask;
@@ -703,8 +753,13 @@ public partial class QuranPage : ContentPage
         if (_current is not null && _sequence && (_pauseRequested || _player.CurrentState == MediaElementState.Paused))
         {
             _pauseRequested = false; _playbackGate.Resume(); _readingFollow.PlaybackRequested();
-            _player.Play();
-            PresentPlayingVerse(_current);
+            // Loading/seeking owns the final Play call; resume only changes intent until it finishes.
+            if (_pendingChapterAyah is null)
+            {
+                _player.Play();
+                PresentPlayingVerse(_current);
+            }
+            else _playToggle.Text = "\uf04c";
             return;
         }
         if (_sequence && _player.CurrentState == MediaElementState.Playing) return;
@@ -733,6 +788,7 @@ public partial class QuranPage : ContentPage
     {
         if (_document is null || _shown.Count == 0 || _playbackSheet is not null) return;
         var anchor = requested ?? (_sequence ? _shown.FirstOrDefault(v => v.Number == _current?.Number) : VisibleReadingAnchor) ?? _shown[0];
+        if (!await EnsureChapterAvailableAsync(anchor.Surah)) return;
         var chapters = _document.Chapters;
         var fromSurah = new ChoicePicker { Title = "سورة البداية", ItemsSource = chapters.ToArray(), SelectedIndex = anchor.Surah - 1 };
         var toSurah = new ChoicePicker { Title = "سورة النهاية", ItemsSource = chapters.ToArray(), SelectedIndex = anchor.Surah - 1 };
@@ -832,6 +888,17 @@ public partial class QuranPage : ContentPage
         _playbackSheet = null;
         _readerLayout.Remove(sheet);
     }
+    private async Task<bool> EnsureChapterAvailableAsync(int surah)
+    {
+        await _media.PrepareRecordingsAsync();
+        if (!_active) return false;
+        if (_media.HasChapterRecording(ReciterId, surah)) return true;
+        StopPlayback("chapter recording unavailable");
+        await PopupSheet.AlertAsync(this, "تلاوة السورة غير متاحة",
+            QuranMediaService.MissingChapterMessage(ReciterId, _document!.Chapters[surah - 1].Name), "حسنًا");
+        return false;
+    }
+
     private Task PauseAsync()
     {
         StartupTrace.Write("Audio pause: user request");
@@ -844,6 +911,7 @@ public partial class QuranPage : ContentPage
     }
     private async Task PlayAsync(QuranVerse v, bool reset)
     {
+        if (!await EnsureChapterAvailableAsync(v.Surah)) return;
         StartupTrace.Write("Audio play: " + v.Key);
 #if IOS
         var audioSession = AVFoundation.AVAudioSession.SharedInstance();
@@ -871,6 +939,11 @@ public partial class QuranPage : ContentPage
         var token = _playbackToken;
         var reader = ReciterId;
         var chapter = _document!.Chapters[v.Surah - 1];
+#if ANDROID
+        _player.MetadataTitle = chapter.Name;
+        _player.MetadataArtist = _reciter.SelectedItem?.ToString() ?? "تلاوة القرآن الكريم";
+#endif
+        _playToggle.Text = "\uf04c";
         _playing.Text = "جارٍ تجهيز التلاوة…";
         ConnectedRecitation? connected;
         try
@@ -916,7 +989,7 @@ public partial class QuranPage : ContentPage
                 await _player.SeekExactlyAsync(TimeSpan.FromMilliseconds(v.Ayah == 1 ? 0 : connected.Timings[v.Ayah - 1].Start));
                 if (!_active || !_sequence || !_playbackGate.IsCurrent(token)) return;
                 _pendingChapterAyah = null;
-                _player.Play();
+                if (!_pauseRequested) _player.Play();
             }
             else
             {
@@ -931,7 +1004,7 @@ public partial class QuranPage : ContentPage
             _playing.Text = "تعذر توفير تسجيل السورة الكامل لهذا القارئ؛ اختر قارئًا آخر.";
             return;
         }
-        if (_pendingChapterAyah is null) PresentPlayingVerse(v);
+        if (_pendingChapterAyah is null && !_pauseRequested) PresentPlayingVerse(v);
         else UpdatePlayerHeader();
     }
 
@@ -1132,6 +1205,7 @@ public partial class QuranPage : ContentPage
     private async Task DownloadAsync()
     {
         if (_document is null || AudioChapter is not { } current || _download is not null) return;
+        if (!await EnsureChapterAvailableAsync(current.Number)) return;
         var reciter=ReciterId;
         var chapters=_shown.Select(v=>v.Surah).Prepend(current.Number).Distinct().Select(n=>_document.Chapters[n-1]).ToArray();
         var labels=chapters.Select(c=>c.Name+(_media.IsChapterDownloaded(reciter,c.Number)?" · منزّلة":" · تنزيل")).ToArray();
@@ -1144,6 +1218,7 @@ public partial class QuranPage : ContentPage
         }
         var index=Array.IndexOf(labels,selected);if(index<0)return;
         var chapter=chapters[index];
+        if (!await EnsureChapterAvailableAsync(chapter.Number)) return;
         if(_media.IsChapterDownloaded(reciter,chapter.Number))
         {
             await PopupSheet.AlertAsync(this,"التلاوة منزّلة","هذه السورة متاحة دون إنترنت. يمكنك اختيار سورة أخرى من الصفحة، أو إدارة التنزيلات.","حسنًا"); return;

@@ -38,8 +38,37 @@ public sealed class QuranIndexView : Grid
         continueReading.HeightRequest = continueReading.MinimumHeightRequest = 44;
         continueReading.FontSize = 17;
         Ui.ThemeProperty(continueReading,Button.BackgroundColorProperty,"AppSoft");
-        var searchRow = new Grid { ColumnDefinitions = { new(GridLength.Star),new(40) },ColumnSpacing = 7 };
-        searchRow.Add(Ui.SearchField(_search)); searchRow.Add(continueReading,1);
+        bool initialPositioned = false;
+        void ScrollToCurrent()
+        {
+            if (!string.IsNullOrWhiteSpace(_search.Text) || list.Handler is null || list.ItemsSource is not IndexGroup[] visible) return;
+            var anchor = currentResume?.Invoke() ?? resume;
+            if (anchor is null) return;
+            var candidates = visible.SelectMany(group => group.Select(row => (group, row)));
+            var target = tab switch
+            {
+                0 => candidates.FirstOrDefault(item => item.row.Verse.Surah == anchor.Surah && item.row.Verse.Ayah == 1),
+                1 => candidates.LastOrDefault(item => item.row.Verse.Number <= anchor.Number),
+                2 => candidates.FirstOrDefault(item => item.row.Page == page(anchor)),
+                _ => default
+            };
+            if (target.row is not null) list.ScrollTo(target.row, target.group, ScrollToPosition.Center, animate: false);
+        }
+        var top = Ui.Icon("\uf062", "الانتقال إلى أول قائمة السور", () =>
+        {
+            initialPositioned = true;
+            if (list.ItemsSource is IndexGroup[] visible && visible.FirstOrDefault() is { Count: > 0 } first)
+                list.ScrollTo(first[0], first, ScrollToPosition.Start, animate: false);
+            return Task.CompletedTask;
+        });
+        top.WidthRequest = top.MinimumWidthRequest = 40; top.HeightRequest = top.MinimumHeightRequest = 44;
+        var searchRow = new Grid { ColumnDefinitions = { new(GridLength.Star),new(40),new(40) },ColumnSpacing = 7 };
+        searchRow.Add(Ui.SearchField(_search)); searchRow.Add(continueReading,1); searchRow.Add(top,2);
+        list.Loaded += (_, _) => list.Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(100), () =>
+        {
+            if (initialPositioned) return;
+            initialPositioned = true; ScrollToCurrent();
+        });
         void Render()
         {
             var query = ArabicSearch.Normalize(NumberInput.Normalize(_search.Text ?? ""));
@@ -138,7 +167,7 @@ public sealed class QuranIndexView : Grid
         foreach (var text in new[] { "السور", "الأجزاء", "الصفحات", "العلامات" })
         {
             var index = buttons.Count; tabs.ColumnDefinitions.Add(new(GridLength.Star));
-            var button = Ui.Button(text, () => { tab = index; _search.Text = ""; _search.Placeholder = index == 0 ? "اسم السورة أو رقمها…" : index == 1 ? "الجزء أو السورة أو بداية الربع…" : index == 2 ? "رقم الصفحة…" : "ابحث في علاماتك…"; Render(); }, true);
+            var button = Ui.Button(text, () => { tab = index; _search.Text = ""; _search.Placeholder = index == 0 ? "اسم السورة أو رقمها…" : index == 1 ? "الجزء أو السورة أو بداية الربع…" : index == 2 ? "رقم الصفحة…" : "ابحث في علاماتك…"; Render(); list.Dispatcher.Dispatch(ScrollToCurrent); }, true);
             button.FontSize = 12; button.Padding = new Thickness(2, 4); button.MinimumHeightRequest = button.HeightRequest = 42; button.BorderWidth = .6; button.BorderColor = Ui.Gold.WithAlpha(.55f); buttons.Add(button); tabs.Add(button, index);
         }
         list.EmptyView = Ui.SearchEmptyView("لا توجد نتائج أو علامات محفوظة هنا", 13);

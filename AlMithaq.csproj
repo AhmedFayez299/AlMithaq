@@ -69,8 +69,8 @@
 
 	<PropertyGroup Condition="'$(Configuration)|$(TargetFramework)|$(Platform)'=='Release|net10.0-android|AnyCPU'">
 	  <ApplicationId>com.companyname.almithaq</ApplicationId>
-	  <ApplicationVersion>12</ApplicationVersion>
-      <ApplicationDisplayVersion>1.1.8</ApplicationDisplayVersion>
+	  <ApplicationVersion>20</ApplicationVersion>
+      <ApplicationDisplayVersion>1.1.16</ApplicationDisplayVersion>
 	  <AndroidPackageFormats>aab;apk</AndroidPackageFormats>
 	  <AndroidLinkTool>r8</AndroidLinkTool>
 	  <AndroidR8ObfuscationMode>private-members</AndroidR8ObfuscationMode>
@@ -128,6 +128,7 @@
         <MauiImage Update="Resources\Images\mithaqlogo.png" Resize="True" BaseSize="256,256" />
         <MauiImage Update="Resources\Images\home_welcome.svg" BaseSize="360,137" />
 		
+        <MauiImage Update="Resources\Images\season_*.png" Resize="False" />
 		<!-- Custom Fonts -->
 		<MauiFont Include="Resources\Fonts\*" />
         <MauiFont Remove="Resources\Fonts\OpenSans-Semibold.ttf;Resources\Fonts\Font Awesome 6 Brands-Regular-400.otf;Resources\Fonts\Font Awesome 6 Free-Regular-400.otf" />
@@ -148,13 +149,16 @@
 
 	<ItemGroup>
 		
-		<PackageReference Include="GeoTimeZone" Version="7.0.0" />
+		<!-- Country/IANA metadata replaces the 26 MB offline boundary geometry. -->
         <PackageReference Include="Adhan" Version="0.9.0" />
+    <PackageReference Include="NodaTime" Version="3.3.3" />
 		<PackageReference Include="CommunityToolkit.Maui.MediaElement" Version="10.0.0" />
 		<PackageReference Include="Xamarin.Google.Android.Play.App.Update" Version="2.1.0.9" Condition="'$(TargetFramework)' == 'net10.0-android'" />
 		<PackageReference Include="CommunityToolkit.Maui" Version="14.0.1" />
 		<PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
 		<PackageReference Include="Microsoft.Maui.Controls" Version="10.0.60" />
+        <!-- Android 1.14 fixes deprecated edge-to-edge calls on API 35+. -->
+        <PackageReference Include="Xamarin.Google.Android.Material" Version="1.14.0.6" Condition="'$(TargetFramework)' == 'net10.0-android'" />
 		<PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.3" />
 	</ItemGroup>
 
@@ -202,6 +206,30 @@
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-ios'">
     <MauiXaml Remove="AppShell.xaml" />
   </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-android'">
+    <!-- Keep AndroidX companion packages aligned with Material 1.14. -->
+    <PackageReference Include="Xamarin.AndroidX.Activity.Ktx" Version="1.13.0.1" />
+    <PackageReference Include="Xamarin.AndroidX.Collection.Ktx" Version="1.6.0.1" />
+    <PackageReference Include="Xamarin.AndroidX.Fragment.Ktx" Version="1.8.9.3" />
+    <PackageReference Include="Xamarin.AndroidX.Lifecycle.LiveData" Version="2.11.0.1" />
+    <PackageReference Include="Xamarin.AndroidX.Lifecycle.LiveData.Core.Ktx" Version="2.11.0.1" />
+    <PackageReference Include="Xamarin.AndroidX.Lifecycle.Runtime.Ktx" Version="2.11.0.1" />
+    <PackageReference Include="Xamarin.AndroidX.Lifecycle.Runtime.Ktx.Android" Version="2.11.0.1" />
+    <PackageReference Include="Xamarin.AndroidX.Lifecycle.ViewModel.Ktx" Version="2.11.0.1" />
+    <PackageReference Include="Xamarin.AndroidX.SavedState.SavedState.Ktx" Version="1.5.0.1" />
+  </ItemGroup>
+  <!-- Older Android workloads silently ignore AndroidR8ObfuscationMode. -->
+  <Target Name="RequireSupportedAndroidReleaseObfuscation" BeforeTargets="PrepareForBuild"
+          Condition="'$(Configuration)' == 'Release' and '$(TargetFramework)' == 'net10.0-android'">
+    <Error Condition="'$(AndroidNETSdkVersion)' == ''" Text="Android workload version could not be determined. Install .NET for Android 36.1.118 or later before creating a store release." />
+    <Error Condition="'$(AndroidNETSdkVersion)' != '' and $([MSBuild]::VersionLessThan('$(AndroidNETSdkVersion)', '36.1.118'))" Text="Store releases require .NET for Android 36.1.118 or later for supported R8 obfuscation. Current: $(AndroidNETSdkVersion)." />
+  </Target>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-ios'">
+    <AlternativeAppIcon Include="SeasonRamadan;SeasonFitr;SeasonAdha;SeasonMawlid" />
+    <ImageAsset Remove="Platforms/iOS/Assets.xcassets/**/*" />
+    <ImageAsset Include="Platforms/iOS/Assets.xcassets/**/*" />
+  </ItemGroup>
+  <Import Project="Properties/AndroidRelease.targets" Condition="'$(TargetFramework)' == 'net10.0-android'" />
   <!-- Xcode 26.3 ships the iOS 26.2 SDK. Limit this workaround to local Debug builds. -->
   <Target Name="AllowXcode263WithIos262ForDebug"
           BeforeTargets="_ValidateXcodeVersion"
@@ -210,4 +238,9 @@
       <_IsMatchingXcode>true</_IsMatchingXcode>
     </PropertyGroup>
   </Target>
-<ItemGroup><EmbeddedResource Include="Resources\Raw\sunnah-catalog.json.gz" LogicalName="AlMithaq.Data.sunnah-catalog.json.gz"/><MauiAsset Remove="Resources\Raw\sunnah-catalog.json.gz"/></ItemGroup><ItemGroup><EmbeddedResource Include="Resources/Raw/kinship-messages.json.gz" LogicalName="AlMithaq.Data.kinship-messages.json.gz"/><MauiAsset Remove="Resources/Raw/kinship-messages.json.gz"/></ItemGroup></Project>
+<ItemGroup><EmbeddedResource Include="Resources\Raw\sunnah-catalog.json.gz" LogicalName="AlMithaq.Data.sunnah-catalog.json.gz"/><MauiAsset Remove="Resources\Raw\sunnah-catalog.json.gz"/></ItemGroup><ItemGroup><EmbeddedResource Include="Resources/Raw/kinship-messages.json.gz" LogicalName="AlMithaq.Data.kinship-messages.json.gz"/><MauiAsset Remove="Resources/Raw/kinship-messages.json.gz"/></ItemGroup>  <ItemGroup>
+    <MauiAsset Remove="Resources/Raw/iana-country-zones.json;Resources/Raw/prayer-timezones.nzd" />
+    <EmbeddedResource Include="Resources/Raw/iana-country-zones.json" LogicalName="AlMithaq.CountryZones" />
+  </ItemGroup>
+<ItemGroup><EmbeddedResource Include="Resources/Raw/prayer-timezones.nzd" LogicalName="AlMithaq.TimeZoneRules" /></ItemGroup>
+</Project>

@@ -1,4 +1,4 @@
-namespace AlMithaq.Core.Logic;
+﻿namespace AlMithaq.Core.Logic;
 
 public sealed record QiyamWindow(DateTimeOffset Sunset, DateTimeOffset Isha, DateTimeOffset Fajr)
 {
@@ -10,7 +10,7 @@ public sealed record QiyamWindow(DateTimeOffset Sunset, DateTimeOffset Isha, Dat
         if (!IsValid || minutesBefore is < 0 or > 60) throw new ArgumentOutOfRangeException(nameof(minutesBefore));
         var at = LastThird.AddMinutes(-minutesBefore); return at < Isha ? Isha : at;
     }
-    public static DateTimeOffset Instant(DateTime local, TimeZoneInfo zone)
+    public static DateTimeOffset Instant(DateTime local, PrayerZone zone)
     {
         local = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
         if (zone.IsInvalidTime(local)) throw new ArgumentException("وقت محلي غير متاح بسبب تغيير الساعة");

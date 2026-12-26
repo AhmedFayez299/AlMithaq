@@ -4,6 +4,7 @@ internal static class ConnectedRecitationCatalog
 {
     internal static readonly HashSet<string> Readers =
     [
+        "mp3quran.253",
         "mp3quran.259",
         "mp3quran.12",
         "mp3quran.13",
@@ -63,6 +64,7 @@ internal static class ConnectedRecitationCatalog
         "mp3quran.138",
         "ea.73",
         "ea.65",
+        "archive.abdulrahman-mosad",
         "archive.hadi-toure",
         "archive.asmari",
         "qa.husary-radio",

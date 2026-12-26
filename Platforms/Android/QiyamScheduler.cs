@@ -1,4 +1,4 @@
-using global::Android.App;
+﻿using global::Android.App;
 using global::Android.Content;
 using global::AndroidX.Core.App;
 using AlMithaq.Features.Qiyam.Services;
@@ -15,7 +15,12 @@ public static class QiyamScheduler
         if (!OperatingSystem.IsAndroidVersionAtLeast(31) || Manager.CanScheduleExactAlarms()) Manager.SetExactAndAllowWhileIdle(AlarmType.RtcWakeup, at, pending);
         else Manager.SetAndAllowWhileIdle(AlarmType.RtcWakeup, at, pending);
     }
+    private static readonly object SchedulingGate=new();
     public static void Refresh()
+    {
+        lock(SchedulingGate) RefreshCore();
+    }
+    private static void RefreshCore()
     {
         for (var i = 0; i < 9; i++) { using var old = Pending(i, new Intent(Context, typeof(QiyamReceiver))); Manager.Cancel(old); }
         var generation = Guid.NewGuid().ToString("N"); Preferences.Set("qiyam.generation", generation);

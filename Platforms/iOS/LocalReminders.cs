@@ -1,4 +1,4 @@
-using AlMithaq.Core.Logic;
+﻿using AlMithaq.Core.Logic;
 using AlMithaq.Features.PrayerTimes.Services;
 using AlMithaq.Features.Qiyam.Services;
 using AlMithaq.Features.Quran.Services;
@@ -22,9 +22,9 @@ internal static class LocalReminders
             if (permission == "denied") return "اسمح بإشعارات الميثاق من إعدادات iPhone لتفعيل تنبيه الصلاة";
             var status = "تنبيه الصلاة بمقطع قصير؛ اضغط على الإشعار لسماع الأذان الكامل.";
             var last = Preferences.Get("adhan.coverage-end", 0L);
-            if (last > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() && new LocationService().Saved() is { } location)
+            if (last > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() && new LocationService().Saved() is { } location && LocationTimeZones.TryZone(location.Location) is not null)
             {
-                var end = TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeMilliseconds(last), PrayerService.Zone(location.Location));
+                var end = PrayerService.Zone(location.Location).Convert(DateTimeOffset.FromUnixTimeMilliseconds(last));
                 status += $"\nآخر موعد مجدول: {end:dd/MM/yyyy HH:mm}";
             }
             else if (permission == "allowed") status += "\nلا يوجد تنبيه صلاة قادم مؤكّد في التطبيق.";
@@ -43,8 +43,7 @@ internal static class LocalReminders
         await Gate.WaitAsync();
         try
         {
-            if (new LocationService().Saved() is { } saved && (AdhanSettings.Enabled || QiyamSettings.Enabled))
-                await PrayerService.PrepareAsync(saved.Location, DateTime.Today.AddDays(-1), 9);
+            // Network preparation is owned by the lifecycle/background coordinator; scheduling reads local data only.
             var pending = await Center.GetPendingNotificationRequestsAsync();
             var settings = await Center.GetNotificationSettingsAsync();
             Preferences.Set("adhan.ios.notification-permission", settings.AuthorizationStatus == UNAuthorizationStatus.Authorized ? "allowed" : "denied");
@@ -86,7 +85,7 @@ internal static class LocalReminders
     {
         var zone = TimeZoneInfo.Local;
         var local = now.LocalDateTime;
-        if (new LocationService().Saved() is { } location)
+        if (new LocationService().Saved() is { } location && LocationTimeZones.TryZone(location.Location) is not null)
         {
             if (AdhanSettings.Enabled)
             {

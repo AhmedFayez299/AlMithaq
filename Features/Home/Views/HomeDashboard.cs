@@ -12,8 +12,14 @@ public partial class HomePage : ContentPage
     private readonly IQuranRepository _quran;
     private readonly IReadingStore _reading;
     private readonly LocationService _locations;
-    private readonly ActivityIndicator _locating=new(){WidthRequest=16,HeightRequest=16,Color=Color.FromArgb("#DCC38A"),IsVisible=false,InputTransparent=true};
+    private readonly LocationLoadingIndicator _locating=new(){WidthRequest=17,HeightRequest=17,Color=Color.FromArgb("#DCC38A"),IsVisible=false,InputTransparent=true};
     private Button? _locateButton;
+    private readonly Label _locationPin = new()
+    {
+        Text = "\uf3c5", FontFamily = "FontIconSolid", FontSize = 16,
+        TextColor = Color.FromArgb("#DCC38A"), HorizontalTextAlignment = TextAlignment.Center,
+        VerticalTextAlignment = TextAlignment.Center, InputTransparent = true
+    };
     private bool _locationBusy;
     private readonly IPrayerService _prayers;
     private readonly AzkarRepository _azkar;
@@ -35,10 +41,12 @@ public partial class HomePage : ContentPage
     private readonly ReminderToggle _homeSalawatToggle = new();
     private bool _syncHomeSalawat, _permissionPromptOpen;
     private long _homeVisit;
+    private CancellationTokenSource? _locationRequest;
     private (long Visit, long Session)? _permissionPromptShown;
     private readonly Label _adhanStatus = Ui.Label("", 10);
     private static string ShortLocationName(string description) => description.Split('،', 2)[0].Trim();
-    private readonly Label _locationName = Ui.Label("حدد موقعك", 12, true);
+    private readonly SeasonalHomeBanner _seasonalBanner = new();
+    private readonly OverflowNameTicker _locationName = new() { Text = "حدد موقعك" };
     private readonly Label _prayerName = Ui.Label("الصلاة القادمة", 23, true);
     private readonly Label _wirdSummary = Ui.Label("", 12);
     private readonly Label _khatmahSummary = Ui.Label("", 12);
@@ -103,7 +111,7 @@ public partial class HomePage : ContentPage
         Ui.ThemeProperty(themeToggle, Button.TextColorProperty, "AppInk");
         heading.Add(themeToggle); heading.Add(brand, 1); heading.Add(menu, 2);
         NavigationPage.SetHasNavigationBar(this, false);
-        _date.FontSize = _gregorianDate.FontSize = 11;
+        _date.FontSize = _gregorianDate.FontSize = 12;
         _date.MaxLines = _gregorianDate.MaxLines = 1;
         _date.HorizontalTextAlignment = TextAlignment.End;
         _gregorianDate.HorizontalTextAlignment = TextAlignment.Start;
@@ -115,28 +123,54 @@ public partial class HomePage : ContentPage
         dates.Add(_gregorianDate); dates.Add(_date, 1);
         var dateCard = HomeCard(dates); dateCard.Padding = new Thickness(12, 7);
         _prayerName.TextColor = _prayer.TextColor = _remaining.TextColor = _locationName.TextColor = Color.FromArgb("#F8EFDA");
-        _prayer.FontSize = 22; _prayerName.FontSize = 20; _remaining.FontSize = 12; _locationName.FontSize = 10;
+        _prayer.FontSize = 22; _prayerName.FontSize = 20; _remaining.FontSize = 12; _locationName.FontSize = 11;
         _remaining.FlowDirection = _prayer.FlowDirection = FlowDirection.LeftToRight;
         _remaining.HorizontalTextAlignment = _prayer.HorizontalTextAlignment = TextAlignment.End;
-        _locationName.MaxLines = 1; _locationName.LineBreakMode = LineBreakMode.TailTruncation; _locationName.VerticalOptions = LayoutOptions.Center;
+        _locationName.VerticalOptions = LayoutOptions.Center;
         var prayerLabel = Ui.Label("الصلاة القادمة", 12, true); prayerLabel.TextColor = Color.FromArgb("#DCC38A");
-        var locate = _locateButton = Ui.AsyncButton("تحديد الموقع", SelectLocationAsync, true);
-        locate.ImageSource = new FontImageSource { FontFamily = "FontIconSolid", Glyph = "\uf3c5", Size = 14, Color = Color.FromArgb("#DCC38A") };
-        locate.ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Right, 5);
-        locate.FontSize = 10; locate.MinimumHeightRequest = 28; locate.Padding = 0;
-#if IOS
-        locate.FlowDirection = FlowDirection.LeftToRight;
-        locate.HorizontalOptions = LayoutOptions.End;
-        locate.WidthRequest = 90;
-#endif
-        locate.TextColor = Color.FromArgb("#DCC38A"); locate.BackgroundColor = Colors.Transparent; locate.BorderWidth = 0;
-        var place = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 6 };
-        var locateHost=new Grid();locateHost.Add(locate);_locating.HorizontalOptions=LayoutOptions.End;_locating.VerticalOptions=LayoutOptions.Center;locateHost.Add(_locating);
-        SemanticProperties.SetDescription(_locating,"جارٍ تحديد الموقع");
-        place.Add(_locationName); place.Add(locateHost, 1);
-        var prayerText = Ui.Stack(prayerLabel, _prayerName, _prayer, _remaining, place);
-        prayerText.Spacing = 1; prayerText.Padding = new Thickness(8, 10, 14, 6);
-        prayerText.FlowDirection = FlowDirection.RightToLeft;
+        // Keep the hit target and its visual content separate. Native Button image/padding
+        // changes during loading can otherwise change the measured baseline on OEM devices.
+        var locate = _locateButton = Ui.AsyncButton("", SelectLocationAsync, true);
+        locate.HeightRequest = locate.MinimumHeightRequest = 44;
+        locate.WidthRequest = locate.MinimumWidthRequest = 88; locate.Padding = 0;
+        locate.BackgroundColor = Colors.Transparent; locate.BorderWidth = 0;
+        SemanticProperties.SetDescription(locate, "تحديد الموقع");
+        var caption = new Label
+        {
+            Text = "تحديد الموقع", FontFamily = "Almarai-Regular", FontSize = 11,
+            TextColor = Color.FromArgb("#DCC38A"), LineBreakMode = LineBreakMode.NoWrap,
+            HeightRequest = 28, VerticalOptions = LayoutOptions.Center,
+            VerticalTextAlignment = TextAlignment.Center, HorizontalTextAlignment = TextAlignment.Center,
+            InputTransparent = true
+        };
+        var iconSlot = new Grid { WidthRequest = 20, HeightRequest = 28, VerticalOptions = LayoutOptions.Center, InputTransparent = true };
+        _locating.HorizontalOptions = _locating.VerticalOptions = LayoutOptions.Center;
+        SemanticProperties.SetDescription(_locating, "جارٍ تحديد الموقع");
+        iconSlot.Add(_locationPin); iconSlot.Add(_locating);
+        var locateVisual = new Grid
+        {
+            FlowDirection = FlowDirection.LeftToRight, ColumnDefinitions = { new(20), new(GridLength.Star) },
+            ColumnSpacing = 4, InputTransparent = true, CascadeInputTransparent = true
+        };
+        locateVisual.Add(iconSlot); locateVisual.Add(caption, 1);
+        var locateHost = new Grid { WidthRequest = 88, HeightRequest = 44, TranslationX = -30, HorizontalOptions = LayoutOptions.Start };
+        locateHost.Add(locateVisual); locateHost.Add(locate);
+        var place = new Grid
+        {
+            FlowDirection = FlowDirection.LeftToRight, ColumnDefinitions = { new(58), new(GridLength.Star) }, ColumnSpacing = 8,
+            Margin = 0, HeightRequest = 44, VerticalOptions = LayoutOptions.Center
+        };
+        // Share the full row for arranging the 88-unit hit target; its translated end is at 58.
+        // The name therefore receives the reclaimed 30 units without moving the right inset.
+        place.Add(locateHost); Grid.SetColumnSpan(locateHost, 2); place.Add(_locationName, 1);
+        // Anchor the footer to a fixed row, independently of native font metrics and loading.
+        var prayerText = new Grid
+        {
+            RowDefinitions = { new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star), new(44) },
+            RowSpacing = 1, Padding = new Thickness(8, 4, 14, 0), FlowDirection = FlowDirection.RightToLeft
+        };
+        prayerText.Add(prayerLabel); prayerText.Add(_prayerName, 0, 1); prayerText.Add(_prayer, 0, 2);
+        prayerText.Add(_remaining, 0, 3); prayerText.Add(place, 0, 4);
         var hero = new Grid
         {
             FlowDirection = FlowDirection.LeftToRight, HeightRequest = 147.2,
@@ -150,7 +184,14 @@ public partial class HomePage : ContentPage
         var timesCard = _timesCard = HomeCard(_todayTimes); timesCard.Padding = new Thickness(3, 3); timesCard.HeightRequest = 48; timesCard.IsVisible = _locations.Saved() is not null;
         var openTimes = new TapGestureRecognizer(); openTimes.Tapped += async (_, _) => await _navigator.GoToAsync("prayer");
         timesCard.GestureRecognizers.Add(openTimes);
-        var openPrayer = new TapGestureRecognizer(); openPrayer.Tapped += async (_, _) => await _navigator.GoToAsync("prayer");
+        var openPrayer = new TapGestureRecognizer(); openPrayer.Tapped += async (_, e) =>
+        {
+            // Route near-button taps to location too, instead of the parent card navigation.
+            if (e.GetPosition(locate) is { } point && point.X >= -8 && point.X <= locate.Width + 8
+                && point.Y >= -8 && point.Y <= locate.Height + 8)
+            { await SelectLocationAsync(); return; }
+            if (!_locationBusy) await _navigator.GoToAsync("prayer");
+        };
         heroCard.GestureRecognizers.Add(openPrayer);
         _last.FontSize = 11; _last.MaxLines = 1; _last.LineBreakMode = LineBreakMode.TailTruncation;
         _wirdSummary.FontSize = 11; _wirdSummary.MaxLines = 1;
@@ -229,7 +270,7 @@ public partial class HomePage : ContentPage
         var khatmahHead = SummaryHeading("ختمتي", "layers", khatmahArrow);
         var khatmahBody = Ui.Stack(khatmahHead, _khatmahSummary, _khatmahProgress); khatmahBody.Spacing = 6;
         _extraCards["khatmah"] = KhatmahCard(khatmahBody);
-        var stack = Ui.Stack(dateCard, heroCard, timesCard, features, readingCards, reminderCard, azkarCard, _verseCards, contextCard, dayCard, new HomeSectionDivider(), CreateExtraSections());
+        var stack = Ui.Stack(dateCard, _seasonalBanner, heroCard, timesCard, features, readingCards, reminderCard, azkarCard, _verseCards, contextCard, dayCard, new HomeSectionDivider(), CreateExtraSections());
         stack.Padding = new Thickness(12, 4, 12, 12); stack.Spacing = 11;
         var pageLayout = new Grid { ClassId = "choice-host", RowDefinitions = { new(GridLength.Auto), new(GridLength.Star) } };
         pageLayout.Add(heading); pageLayout.Add(new ScrollView { Content = stack }, 0, 1); Content = pageLayout;
@@ -361,29 +402,41 @@ public partial class HomePage : ContentPage
     private async Task SelectLocationAsync()
     {
         if(_locationBusy)return;_locationBusy=true;
-        var pin=_locateButton?.ImageSource;
-        if(_locateButton is not null){_locateButton.ImageSource=null;_locateButton.Padding=new Thickness(20,0,0,0);}
-        _locating.IsVisible=_locating.IsRunning=true;
+        using var request = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        _locationRequest = request;
+        void StopIndicator()
+        {
+            _locating.IsRunning=_locating.IsVisible=false;
+            _locationPin.IsVisible = true;
+        }
+        _locationPin.IsVisible = false;
+        _locating.IsVisible = true; _locating.IsRunning = true;
         try
         {
-            var result = await _locations.AcquireAsync(CancellationToken.None);
+            var result = await _locations.AcquireAsync(request.Token, (country,zones) =>
+            {
+                StopIndicator();
+                if (!_active) return Task.FromResult<string?>(null);
+                request.CancelAfter(Timeout.InfiniteTimeSpan);
+                return LocationZonePrompt.ChooseAsync(this,country,zones);
+            });
+            if (!_active || request.IsCancellationRequested) return;
             _locationName.Text = ShortLocationName(result.Description); _timesDate = default; _next = null;
             await UpdateAsync();
         }
         catch (Exception ex)
         {
-            await PopupSheet.AlertAsync(this, "تحديد الموقع", ex.Message, "حسنًا");
+            StopIndicator(); System.Diagnostics.Debug.WriteLine(ex);
+            if (_active) await PopupSheet.AlertAsync(this, "تحديد الموقع", LocationFailure.Message(ex), "حسنًا");
         }
-        finally {
-            _locating.IsRunning=_locating.IsVisible=false;
-            if(_locateButton is not null){_locateButton.ImageSource=pin;_locateButton.Padding=0;}
-            _locationBusy=false;
-        }
+        finally { StopIndicator(); if (ReferenceEquals(_locationRequest, request)) _locationRequest = null; _locationBusy=false; }
     }
 
     protected override async void OnAppearing()
     {
         StartupTrace.Write("Home appearing");
+        _seasonalBanner.Refresh(); SeasonalAppearance.RefreshLauncher();
+        _locationName.IsActive = true;
         base.OnAppearing(); _homeVisit++; await ReminderAccess.RefreshAsync(); RefreshReminderControls(); _active = true; _next = null; _timesDate = default;
         App.Foregrounded -= OnAppForegrounded; App.Foregrounded += OnAppForegrounded;
         RefreshProgress();
@@ -399,16 +452,18 @@ public partial class HomePage : ContentPage
         await UpdateAsync();
         _ = RefreshIosLocationNameAsync();
 #else
-        await _locations.RefreshNameAsync(CancellationToken.None);
+        try { await _locations.RefreshNameAsync(CancellationToken.None); }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
         await UpdateAsync();
 #endif
         StartupTrace.Write("Home clock updated");
+        if (_active) _seasonalBanner.Celebrate(_homeVisit);
         await RefreshDailyContentAsync();
         try { await RefreshExtraSectionsAsync(); } catch(Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
         if (Preferences.Get("home.wird.open", false)) await OpenWirdEditorAsync();
         else await ShowHomePromptsAsync();
     }
-    private void OnAppForegrounded() => Dispatcher.Dispatch(async () => { await ReminderAccess.RefreshAsync(); RefreshReminderControls(); await ShowHomePromptsAsync(); });
+    private void OnAppForegrounded() => Dispatcher.Dispatch(async () => { _seasonalBanner.Refresh(); SeasonalAppearance.RefreshLauncher(); _seasonalBanner.Celebrate(_homeVisit); await ReminderAccess.RefreshAsync(); RefreshReminderControls(); await ShowHomePromptsAsync(); });
     private void RefreshReminderControls()
     {
         _syncHomeSalawat = true;
@@ -497,6 +552,9 @@ public partial class HomePage : ContentPage
     protected override void OnDisappearing()
     {
         App.Foregrounded -= OnAppForegrounded;
+        _seasonalBanner.StopCelebration();
+        _locationName.IsActive = false;
+        _locationRequest?.Cancel();
         _active = false; if (_timer is not null) { _timer.Stop(); _timer.Tick -= Tick; _timer = null; } base.OnDisappearing();
     }
     private async void Tick(object? sender, EventArgs e)
@@ -506,6 +564,7 @@ public partial class HomePage : ContentPage
         { try { await RefreshExtraSectionsAsync(); } catch(Exception ex) { System.Diagnostics.Debug.WriteLine(ex); } }
         if (_active && _cardsDate != DateTime.Today)
         {
+            _seasonalBanner.Refresh(); SeasonalAppearance.RefreshLauncher();
             await RefreshDailyContentAsync();
             await ShowPendingWirdAsync();
         }
@@ -517,6 +576,26 @@ public partial class HomePage : ContentPage
         try { await UpdateAsync(); } finally { _active = wasActive; }
     }
 #endif
+    private void ShowPrayerFailure(PrayerFailure failure)
+    {
+        _prayerName.FontSize = 13; _prayerName.MaxLines = 2;
+        _prayerName.LineBreakMode = LineBreakMode.WordWrap; _prayerName.Text = failure.Title;
+        _prayer.Text = ""; _prayer.IsVisible = false;
+        _remaining.FontSize = 11; _remaining.MaxLines = 3;
+        _remaining.LineBreakMode = LineBreakMode.WordWrap;
+        _remaining.FlowDirection = FlowDirection.RightToLeft;
+        _remaining.HorizontalTextAlignment = TextAlignment.Start; _remaining.Text = failure.Hint;
+        _next = null; _todayTimes.Clear(); _prayerCells.Clear(); _timesDate = default;
+        if (_timesCard is not null) _timesCard.IsVisible = false;
+    }
+    private void RestorePrayerDisplay()
+    {
+        _prayerName.FontSize = 20; _prayerName.MaxLines = -1;
+        _prayer.FontSize = 22; _prayer.IsVisible = true;
+        _remaining.FontSize = 12; _remaining.MaxLines = -1;
+        _remaining.FlowDirection = FlowDirection.LeftToRight;
+        _remaining.HorizontalTextAlignment = TextAlignment.End;
+    }
     private async Task UpdateAsync()
     {
         if (_updating || !_active) return; _updating = true;
@@ -524,8 +603,9 @@ public partial class HomePage : ContentPage
         {
             var state = await AlMithaq.Core.Logic.BackgroundWork.Run(() =>
             {
-                var current = DateTime.Now;
                 var saved = _locations.Saved();
+                var current = saved is not null && LocationTimeZones.TryZone(saved.Location) is not null
+                    ? PrayerService.Now(saved.Location) : DateTime.Now;
                 return new ClockSnapshot(saved, current);
             });
             if (!_active) return;
@@ -535,8 +615,10 @@ public partial class HomePage : ContentPage
             _azkarContextTitle.Text = now.Hour < 12 ? "أذكار الصباح" : "أذكار المساء";
             var location = state.Location;
             if (_timesCard is not null) _timesCard.IsVisible = location is not null && _prayerCells.Count > 0;
-            _locationName.Text = location is null ? "حدد موقعك" : ShortLocationName(location.Description);
-            if (location is null) { _prayerName.Text = "موقعك أولًا"; _prayer.Text = "—"; _remaining.Text = "حدد موقعك لحساب المواقيت"; return; }
+            _locationName.Text = location is null ? "حدد موقعك" : ShortLocationName(PrayerSettings.PrayerLocationDescription(location.Location, location.Description));
+            if (location is null) { ShowPrayerFailure(new PrayerFailure("موقعك أولًا", "حدد موقعك لحساب المواقيت", "")); return; }
+            if (LocationTimeZones.TryZone(location.Location) is null)
+            { ShowPrayerFailure(PrayerFailure.From(new LocationTimeZoneUnavailableException())); return; }
             now = PrayerService.Now(location.Location);
             var locationKey = FormattableString.Invariant($"{location.Location.Latitude:F5},{location.Location.Longitude:F5},{PrayerService.SettingsKey}");
             if (_timesDate != now.Date || _timesLocation != locationKey)
@@ -572,21 +654,13 @@ public partial class HomePage : ContentPage
                 }
                 _highlightedPrayer = _next.Name;
             }
+            RestorePrayerDisplay();
             var diff = _next.Time - now; _prayerName.FontSize = 20; _prayer.FontSize = 22; _prayerName.Text = _next.Name + (_next.Time.Date > now.Date ? " · غدًا" : ""); _prayer.Text = _next.Time.ToString("h:mm tt", new CultureInfo("ar-EG"));
-            _remaining.Text = $"متبقي {Math.Max(0, (int)diff.TotalHours):D2}:{diff.Minutes:D2}:{diff.Seconds:D2}";
-        }
-        catch (AlMithaq.Core.Logic.OfficialTimetableUnavailableException)
-        {
-            _prayerName.FontSize = 14; _prayer.FontSize = 18; _prayerName.Text = "جدول المدينة غير متاح"; _prayer.Text = "—";
-            _remaining.Text = "اتصل بالإنترنت وحدّث الجدول من الإعدادات";
-            _todayTimes.Clear(); _prayerCells.Clear(); _timesDate = default;
+            _remaining.Text = (PrayerSettings.OfficialCity(location.Location) is { } city && EgyptOfficialTimetable.GetDay(city,now.Date) is null ? "حساب بالإحداثيات · " : "") + $"متبقي {Math.Max(0, (int)diff.TotalHours):D2}:{diff.Minutes:D2}:{diff.Seconds:D2}";
         }
         catch (Exception ex)
         {
-            _prayerName.FontSize = 14; _prayer.FontSize = 18;
-            _prayerName.Text = "تعذّر تحميل المواقيت"; _prayer.Text = "—";
-            _remaining.Text = "راجع الموقع وطريقة الحساب من الإعدادات";
-            _todayTimes.Clear(); _prayerCells.Clear(); _timesDate = default;
+            ShowPrayerFailure(PrayerFailure.From(ex));
             System.Diagnostics.Debug.WriteLine(ex);
         }
         finally { _updating = false; }

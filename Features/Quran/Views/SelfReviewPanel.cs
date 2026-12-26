@@ -127,7 +127,8 @@ internal sealed class SelfReviewPanel : ContentView, IDisposable
             var connected = await Media.GetConnectedAsync(_reciterId, _chapter.Verses, ct); ct.ThrowIfCancellationRequested();
             if (_disposed) return;
             var fullChapter = _plan.StartAyah == 1 && _plan.EndAyah == _chapter.Verses.Count;
-            if (connected is null || connected.Timings.Length == 0 && !fullChapter) { await ErrorAsync("اختر قارئًا تتوفر له توقيتات الآيات، للاستماع إلى مقطعك فقط."); return; }
+            if (connected is null) { await ErrorAsync(QuranMediaService.MissingChapterMessage(_reciterId, _chapter.Name)); return; }
+            if (connected.Timings.Length == 0 && !fullChapter) { await ErrorAsync("اختر قارئًا تتوفر له توقيتات الآيات، للاستماع إلى مقطعك فقط."); return; }
             var source = Media.ChapterSource(_reciterId, connected);
             if (!Path.IsPathRooted(source) && Connectivity.Current.NetworkAccess != NetworkAccess.Internet) { await ErrorAsync("تلاوة هذا القارئ غير منزّلة. اتصل بالإنترنت أو اختر قارئًا منزّلًا."); return; }
             var start = _plan.StartAyah == 1 ? 0 : connected.Timings[_plan.StartAyah - 1].Start;

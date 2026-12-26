@@ -10,5 +10,6 @@ public static class Preferences {
  private static readonly Dictionary<string,object> Data=[];
  public static T Get<T>(string k,T fallback)=>Data.TryGetValue(k,out var value)?(T)value:fallback;
  public static void Set<T>(string k,T v)=>Data[k]=v!;
+ public static bool ContainsKey(string k)=>Data.ContainsKey(k);
  public static void Clear()=>Data.Clear();
 }

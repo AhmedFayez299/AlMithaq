@@ -1,8 +1,28 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <!-- Own playback sessions do not need the system-only permission added by MediaElement. -->
+    <uses-permission android:name="android.permission.MEDIA_CONTENT_CONTROL" tools:node="remove" />
 	<application android:allowBackup="true" android:icon="@mipmap/mithaqmark" android:roundIcon="@mipmap/mithaqmark_round" android:supportsRtl="true" android:extractNativeLibs="false">
 		
 		<meta-data android:name="android.enable16kPageSupport" android:value="true"/>
+        <!-- Keep the real activity exported for existing shortcuts and reminder PendingIntents. -->
+        <!-- Explicit before aliases; keep these attributes in sync with MainActivity.Activity. -->
+        <activity android:name="crc64fc1736586a80b2c8.MainActivity" android:exported="true" android:theme="@style/AlMithaq.StartTheme" android:resizeableActivity="false" android:windowSoftInputMode="adjustResize" android:screenOrientation="portrait" android:launchMode="singleTask" android:configChanges="screenSize|orientation|uiMode|screenLayout|smallestScreenSize|density" />
+        <activity-alias android:name="com.almithaq.launcher.Default" android:targetActivity="crc64fc1736586a80b2c8.MainActivity" android:enabled="true" android:exported="true" android:icon="@mipmap/mithaqmark">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.almithaq.launcher.Ramadan" android:targetActivity="crc64fc1736586a80b2c8.MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/season_icon_ramadan">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.almithaq.launcher.Fitr" android:targetActivity="crc64fc1736586a80b2c8.MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/season_icon_fitr">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.almithaq.launcher.Adha" android:targetActivity="crc64fc1736586a80b2c8.MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/season_icon_adha">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name="com.almithaq.launcher.Mawlid" android:targetActivity="crc64fc1736586a80b2c8.MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/season_icon_mawlid">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
 	</application>
 	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 	<uses-permission android:name="android.permission.INTERNET" />

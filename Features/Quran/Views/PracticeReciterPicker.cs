@@ -39,7 +39,7 @@ internal static class PracticeReciterPicker
                     card.BindingContextChanged += (_, _) =>
                     {
                         if (card.BindingContext is not PracticeReciterOption option) return;
-                        name.Text = option.Reader.Name; detail.Text = option.Detail;
+                        name.Text = option.DisplayName; detail.Text = option.Detail;
                         var selected = option.Reader.Id == current;
                         Ui.ThemeProperty(card, Border.BackgroundColorProperty, selected ? "AppSoft" : "AppCard");
                         Ui.ThemeProperty(name, Label.TextColorProperty, option.CanPlayRange ? "AppInk" : "AppMuted");
@@ -52,6 +52,7 @@ internal static class PracticeReciterPicker
                     {
                         if (lifetime.IsCancellationRequested || card.BindingContext is not PracticeReciterOption option) return;
                         if (option.CanPlayRange) complete(option.Reader.Id);
+                        else if (!option.HasSource) await PopupSheet.AlertAsync(owner, "تلاوة السورة غير متاحة", QuranMediaService.MissingChapterMessage(option.Reader.Id, chapter.Name), "حسنًا");
                         else await PopupSheet.AlertAsync(owner, option.Reader.Name, option.Detail + ".\nاختر قارئًا يدعم المقطع المحدّد. لن نشغّل سورة كاملة بدل مقطعك دون اختيارك.", "فهمت");
                     };
                     card.GestureRecognizers.Add(tap); return card;

@@ -139,6 +139,15 @@ public static class BottomNavigation
         return root.GetVisualChildren().Any(child => Contains(child, target));
     }
 
+    public static void RefreshViewport(ContentPage page)
+    {
+        if (page.Content is Layout layout) layout.InvalidateMeasure();
+#if ANDROID
+        if (page.Handler?.PlatformView is global::Android.Views.View native)
+        { native.RequestApplyInsets(); native.RequestLayout(); }
+#endif
+    }
+
     public static void SetReaderTools(ContentPage page, bool visible)
     {
         if (Entries.TryGetValue(page, out var entry))
@@ -228,7 +237,9 @@ internal sealed class NavigationViewport : Microsoft.Maui.Controls.Layout
         {
             var viewport = bounds.Size;
 #if ANDROID
-            if (host.KeyboardVisible && host.Header is null && host.Handler?.PlatformView is global::Android.Views.View native &&
+            // After IME dismissal MAUI may temporarily retain a height that includes the system navigation bar.
+            // Clamp every non-reader arrangement to the native visible frame, not only while IME is open.
+            if (host.Header is null && host.Handler?.PlatformView is global::Android.Views.View native &&
                 Microsoft.Maui.ApplicationModel.Platform.CurrentActivity?.Window?.DecorView is { } decor)
             {
                 using var frame = new global::Android.Graphics.Rect();

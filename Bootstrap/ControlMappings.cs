@@ -1,4 +1,5 @@
-﻿using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Platform;
 namespace AlMithaq;
 public static class ControlMappings
 {
@@ -16,6 +17,33 @@ public static class ControlMappings
                     if (group.GetChildAt(i) is { } child) AlignSearchText(child);
         }
 #endif
+        private static void UpdateSearchIcons(ISearchBarHandler handler, Microsoft.Maui.Graphics.Color? color)
+        {
+            color ??= Shared.Controls.Ui.Ink;
+#if ANDROID
+            var tint = Android.Content.Res.ColorStateList.ValueOf(color.ToPlatform());
+            void Tint(Android.Views.View native)
+            {
+                if (native is Android.Widget.ImageView image) image.ImageTintList = tint;
+                if (native is Android.Views.ViewGroup group)
+                    for (var i = 0; i < group.ChildCount; i++)
+                        if (group.GetChildAt(i) is { } child) Tint(child);
+            }
+            Tint(handler.PlatformView);
+#elif IOS
+            var tint = color.ToPlatform();
+            var search = handler.PlatformView;
+            search.TintColor = tint;
+            foreach (var item in new[] {
+                (UIKit.UISearchBarIcon.Search, "magnifyingglass"),
+                (UIKit.UISearchBarIcon.Clear, "xmark.circle.fill") })
+            {
+                using var image = UIKit.UIImage.GetSystemImage(item.Item2);
+                if (image is not null)
+                    search.SetImageforSearchBarIcon(image.ApplyTintColor(tint, UIKit.UIImageRenderingMode.AlwaysOriginal), item.Item1, UIKit.UIControlState.Normal);
+            }
+#endif
+        }
         public static void ControlsBackground()
         {
             foreach(var key in new[]{"AlMithaqSwitchPalette","IsOn","ThumbColor","TrackColor","IsEnabled"})
@@ -39,6 +67,7 @@ public static class ControlMappings
 #endif
             });
 
+            SearchBarHandler.Mapper.AppendToMapping(nameof(SearchBar.TextColor), (handler, view) => UpdateSearchIcons(handler, view.TextColor));
             Microsoft.Maui.Handlers.SearchBarHandler.Mapper.AppendToMapping(nameof(SearchBarHandler), (handler, view) =>
             {
 #if ANDROID
@@ -56,6 +85,7 @@ public static class ControlMappings
                 search.SearchTextField.BorderStyle = UIKit.UITextBorderStyle.None;
                 search.SearchTextField.Layer.BorderWidth = 0;
 #endif
+                UpdateSearchIcons(handler, view.TextColor);
             });
 
 

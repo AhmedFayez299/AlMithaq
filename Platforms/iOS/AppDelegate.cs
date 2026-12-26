@@ -1,4 +1,4 @@
-using Foundation;
+﻿using Foundation;
 using UIKit;
 using UserNotifications;
 
@@ -14,7 +14,7 @@ public class AppDelegate : MauiUIApplicationDelegate
     public override bool FinishedLaunching(UIApplication application, NSDictionary? launchOptions)
     {
         var launched = base.FinishedLaunching(application, launchOptions);
-        if (launched) UNUserNotificationCenter.Current.Delegate = _reminders;
+        if (launched) { UNUserNotificationCenter.Current.Delegate = _reminders; Platforms.iOS.PrayerRefreshTask.Register(); }
         return launched;
     }
 

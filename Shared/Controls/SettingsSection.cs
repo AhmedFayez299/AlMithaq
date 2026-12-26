@@ -1,4 +1,4 @@
-namespace AlMithaq.Shared.Controls;
+﻿namespace AlMithaq.Shared.Controls;
 
 public sealed class SettingsSection : ContentView
 {
@@ -8,6 +8,7 @@ public sealed class SettingsSection : ContentView
     private readonly string _title;
     public bool IsExpanded { get; private set; }
     public event Action<SettingsSection>? Opening;
+    public event Action<SettingsSection>? Opened;
     public event Action? Closed;
     public SettingsSection(string title, string caption, string glyph, params View[] views)
     {
@@ -35,7 +36,7 @@ public sealed class SettingsSection : ContentView
         if (expanded == IsExpanded) return;
         if (expanded) Opening?.Invoke(this);
         IsExpanded = expanded; _body.IsVisible = expanded; _chevron.Text = expanded ? "\uf107" : "\uf104";
-        UpdateDescription(); if (!expanded) Closed?.Invoke();
+        UpdateDescription(); if (expanded) Opened?.Invoke(this); else Closed?.Invoke();
     }
     private void UpdateDescription() => SemanticProperties.SetDescription(_hit, _title + (IsExpanded ? "، إغلاق القسم" : "، فتح القسم"));
 }

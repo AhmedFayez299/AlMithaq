@@ -9,6 +9,7 @@ public sealed class GreetingCardPage:ContentPage
     private readonly Editor _message=new(){Placeholder="اكتب تهنئتك أو اختر رسالة جاهزة…",MaxLength=1000,HeightRequest=118,FontFamily="Almarai-Regular",FontSize=15,AutoSize=EditorAutoSizeOption.TextChanges};
     private readonly Entry _sender=new(){Placeholder="اسمك أو توقيعك — اختياري",MaxLength=40,FontFamily="Almarai-Regular",FontSize=15,ClearButtonVisibility=ClearButtonVisibility.WhileEditing};
     private readonly Grid _preview=new(){WidthRequest=300,HeightRequest=300,HorizontalOptions=LayoutOptions.Center,IsClippedToBounds=true,FlowDirection=FlowDirection.RightToLeft};
+    private readonly Image _seasonalIllustration = new() { Aspect = Aspect.AspectFit, InputTransparent = true, IsVisible = false };
     private readonly GraphicsView _decoration=new(){InputTransparent=true},_illustration=new(){InputTransparent=true};
     private readonly Label _headline=CardLabel(true),_body=CardLabel(false),_signature=CardLabel(false),_brand=CardLabel(true);
     private readonly Image _logo=new(){Source="mithaqlogo.png",Aspect=Aspect.AspectFit,WidthRequest=23,HeightRequest=23};
@@ -29,7 +30,7 @@ public sealed class GreetingCardPage:ContentPage
         _palette.ItemsSource=GreetingCatalog.Palettes.Select(x=>x.Name).ToArray();_palette.SelectedIndex=0;
         _title.Text=Current.Titles[0];_message.Text=initialMessage??GreetingCatalog.Messages(Current).FirstOrDefault()??"";
         var cardContent=new Grid{Padding=new Thickness(24,10),RowDefinitions={new(new GridLength(5,GridUnitType.Star)),new(new GridLength(23,GridUnitType.Star)),new(new GridLength(17,GridUnitType.Star)),new(new GridLength(34,GridUnitType.Star)),new(new GridLength(8,GridUnitType.Star)),new(new GridLength(10,GridUnitType.Star)),new(new GridLength(3,GridUnitType.Star))}};
-        cardContent.Add(_illustration,0,1);cardContent.Add(_headline,0,2);cardContent.Add(_body,0,3);cardContent.Add(_signature,0,4);
+        cardContent.Add(_illustration,0,1);cardContent.Add(_seasonalIllustration,0,1);cardContent.Add(_headline,0,2);cardContent.Add(_body,0,3);cardContent.Add(_signature,0,4);
         _brand.Text="الميثاق";var branding=new HorizontalStackLayout{Spacing=5,HorizontalOptions=LayoutOptions.Center,VerticalOptions=LayoutOptions.Center,FlowDirection=FlowDirection.RightToLeft};branding.Add(_logo);branding.Add(_brand);cardContent.Add(branding,0,5);
         _preview.Add(_decoration);_preview.Add(cardContent);SemanticProperties.SetDescription(_preview,"معاينة بطاقة المعايدة مع شعار الميثاق واسمه");
         var previewFrame=Ui.Card(_preview);previewFrame.Padding=5;previewFrame.HorizontalOptions=LayoutOptions.Center;
@@ -68,6 +69,8 @@ public sealed class GreetingCardPage:ContentPage
     {
         if(_palette.SelectedIndex<0||_frame.SelectedIndex<0||_art.SelectedIndex<0)return;
         var colors=GreetingCatalog.Palettes[_palette.SelectedIndex];var ink=Color.FromArgb(colors.Ink);var accent=Color.FromArgb(colors.Accent);var side=_preview.WidthRequest;
+        var seasonalArt = SeasonalAppearance.GreetingArtwork(_art.SelectedIndex);
+        _illustration.IsVisible = seasonalArt is null; _seasonalIllustration.IsVisible = seasonalArt is not null; _seasonalIllustration.Source = seasonalArt;
         _preview.BackgroundColor=Color.FromArgb(colors.Paper);_decoration.Drawable=new GreetingArt(_frame.SelectedIndex,colors,true);_illustration.Drawable=new GreetingArt(_art.SelectedIndex,colors);_decoration.Invalidate();_illustration.Invalidate();
         _headline.Text=_title.Text??"";_body.Text=_message.Text??"";_signature.Text=_sender.Text??"";
         foreach(var label in new[]{_headline,_body,_signature,_brand})label.TextColor=ink;
@@ -95,7 +98,7 @@ public sealed class GreetingCardPage:ContentPage
         var titleHeight=((IView)_headline).Measure(titleBounds.Width,double.PositiveInfinity).Height;var bodyHeight=((IView)_body).Measure(bodyBounds.Width,double.PositiveInfinity).Height;
         ((IView)_headline).Arrange(titleBounds);((IView)_body).Arrange(bodyBounds);
         if(titleHeight>_headline.Height+1||bodyHeight>_body.Height+1){Notice("النص أطول من مساحة البطاقة. اختصره قليلًا ليظهر كاملًا بوضوح.");return null;}
-        for(var i=0;i<12&&_logo.IsLoading;i++)await Task.Delay(50);
+        for(var i=0;i<20&&(_logo.IsLoading||_seasonalIllustration.IsLoading);i++)await Task.Delay(50);
         var image=await _preview.CaptureAsync();if(image is null){Notice("تعذّر تجهيز البطاقة الآن. أعد المحاولة بعد ظهور المعاينة.");return null;}
         var directory=Path.Combine(FileSystem.CacheDirectory,"greeting-card");Directory.CreateDirectory(directory);
         var path=Path.Combine(directory,"almithaq-greeting.png");using(var file=File.Create(path))await image.CopyToAsync(file,Microsoft.Maui.Media.ScreenshotFormat.Png);

@@ -4,6 +4,22 @@ namespace AlMithaq.Shared.Controls;
 
 public sealed class RecitationMediaElement : MediaElement
 {
+#if ANDROID
+    public RecitationMediaElement()
+    {
+        HandlerChanged += (_, _) => ConfigureBackgroundPlayback();
+        MediaOpened += (_, _) => ConfigureBackgroundPlayback();
+    }
+    private void ConfigureBackgroundPlayback()
+    {
+        // ExoPlayer owns these locks only while actively playing, and releases them on pause/stop.
+        // A foreground service protects the process; network wake mode also protects streaming
+        // when Android suspends the CPU/Wi-Fi after the user locks the screen.
+        if (Handler?.PlatformView is global::Android.Views.ViewGroup group &&
+            FindPlayer(group) is global::AndroidX.Media3.ExoPlayer.IExoPlayer player)
+            player.SetWakeMode(global::AndroidX.Media3.Common.C.WakeModeNetwork);
+    }
+#endif
 #if IOS
     public RecitationMediaElement()
     {

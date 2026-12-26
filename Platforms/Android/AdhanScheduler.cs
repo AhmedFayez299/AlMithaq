@@ -1,4 +1,4 @@
-using global::Android.App;
+﻿using global::Android.App;
 using global::Android.Content;
 using global::Android.OS;
 using global::AndroidX.Core.App;
@@ -21,17 +21,17 @@ public static class AdhanScheduler
             if (!NotificationManagerCompat.From(AppContext)!.AreNotificationsEnabled()) return "اسمح بإشعارات التطبيق لتفعيل تنبيه الأذان";
             if (!CanSchedule) return "يلزم السماح بالمنبهات والتذكيرات الدقيقة";
             if (new LocationService().Saved() is null) return "حدد موقعك أولًا من مواقيت الصلاة";
-            if (new LocationService().Saved() is { } saved && PrayerSettings.OfficialCity(saved.Location) is { } city
-                && EgyptOfficialTimetable.GetDay(city, DateTime.Today) is null) return EgyptOfficialTimetable.Missing(city, DateTime.Today).Message;
             if (!Enumerable.Range(0, 5).Any(AdhanSettings.ForPrayer)) return "اختر صلاة واحدة على الأقل";
             var error = Preferences.Get("adhan.error", "");
             if (error.Length > 0) return error;
             var last = Preferences.Get("adhan.coverage-end", 0L);
             if (last <= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() || new LocationService().Saved() is not { } location)
                 return "الإشعارات والمنبهات الدقيقة مسموحة · لا توجد تنبيهات قادمة مجدولة";
-            var end = TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeMilliseconds(last), PrayerService.Zone(location.Location));
+            if (LocationTimeZones.TryZone(location.Location) is not { } zone) return "أعد تحديد المنطقة الزمنية للموقع من الإعدادات.";
+            var end = zone.Convert(DateTimeOffset.FromUnixTimeMilliseconds(last));
             var status = $"الإشعارات والمنبهات الدقيقة مسموحة\nآخر موعد مجدول: {end:dd/MM/yyyy HH:mm}";
             var now = PrayerService.Now(location.Location);
+            status += "\n" + PrayerService.SourceDescription(location.Location,now.Date);
             if (PrayerSettings.OfficialCity(location.Location) is not null && end.Date < now.Date.AddDays(6))
                 status += "\nجدول الأيام القادمة غير مكتمل؛ حدّث جدول المدينة من الإعدادات.";
             return status;
@@ -47,7 +47,12 @@ public static class AdhanScheduler
         using var clock = new AlarmManager.AlarmClockInfo(at, show);
         Manager.SetAlarmClock(clock, pending);
     }
+    private static readonly object SchedulingGate=new();
     public static void Refresh()
+    {
+        lock(SchedulingGate) RefreshCore();
+    }
+    private static void RefreshCore()
     {
         // Stable request IDs let settings changes cancel every previously scheduled event.
         for (var i = 0; i < 36; i++)
@@ -59,7 +64,7 @@ public static class AdhanScheduler
         Preferences.Set("adhan.error", "");
         Preferences.Remove("adhan.coverage-end");
         if (!AdhanSettings.Enabled || !CanSchedule || !NotificationManagerCompat.From(AppContext)!.AreNotificationsEnabled()) return;
-        var location = new LocationService().Saved(); if (location is null) return;
+        var location = new LocationService().Saved(); if (location is null || LocationTimeZones.TryZone(location.Location) is null) return;
         var selected = Enumerable.Range(0, 5).Where(AdhanSettings.ForPrayer).Select(i => AdhanSettings.Prayers[i]).ToHashSet();
         var service = new PrayerService();
         var alarms = AdhanPlan.Build(PrayerService.Now(location.Location), PrayerService.Zone(location.Location), d => service.GetDay(location.Location, d), selected);

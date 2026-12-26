@@ -23,12 +23,22 @@ public partial class App : Application
         var scope = _services.CreateScope();
         var launch = new BrandLaunchPage(() => new AppShell(scope.ServiceProvider.GetRequiredService<AppNavigator>()));
         var window = new Window(launch);
-        window.Stopped += (_, _) => launch.Suspend();
+        Features.PrayerTimes.Services.PrayerRefreshCoordinator.Request();
+        window.Activated += (_, _) => MainThread.BeginInvokeOnMainThread(Shared.Controls.SeasonalAppearance.RefreshLauncher);
+        window.Stopped += (_, _) =>
+        {
+            launch.Suspend();
+#if IOS
+            Platforms.iOS.PrayerRefreshTask.Schedule();
+#endif
+        };
         window.Resumed += (_, _) =>
         {
+            MainThread.BeginInvokeOnMainThread(Shared.Controls.SeasonalAppearance.RefreshLauncher);
             ForegroundSession++;
             launch.Resume();
             Foregrounded?.Invoke();
+            Features.PrayerTimes.Services.PrayerRefreshCoordinator.Request();
             Features.Kinship.KinshipCoordinator.Refresh();
         };
 #if IOS

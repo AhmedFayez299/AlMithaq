@@ -18,6 +18,20 @@ public sealed partial class QuranMediaService
     }
     public async Task PrepareRecordingsAsync() => _ = await Bundled.Value;
     public bool SupportsConnected(string reciter) => ConnectedRecitationCatalog.Readers.Contains(reciter);
+    public int AvailableChapterCount(string reciter) => Bundled.IsValueCreated && Bundled.Value.IsCompletedSuccessfully
+        && Bundled.Value.Result.TryGetValue(reciter, out var chapters) ? chapters.Count : 0;
+    public static string ChapterCountText(int count) => count is >= 3 and <= 10 ? $"{count} سور" : $"{count} سورة";
+    public bool HasChapterTimings(string reciter, int surah) => Bundled.IsValueCreated && Bundled.Value.IsCompletedSuccessfully
+        && Bundled.Value.Result.TryGetValue(reciter, out var chapters)
+        && chapters.TryGetValue(surah.ToString(System.Globalization.CultureInfo.InvariantCulture), out var audio) && audio.Timings.Length > 0;
+    public bool HasChapterRecording(string reciter, int surah) => Bundled.IsValueCreated && Bundled.Value.IsCompletedSuccessfully
+        && Bundled.Value.Result.TryGetValue(reciter, out var chapters)
+        && chapters.ContainsKey(surah.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    public static string MissingChapterMessage(string reciter, string chapter)
+    {
+        var reader = Reciters.FirstOrDefault(r => r.Id == reciter)?.Name ?? "القارئ المحدد";
+        return $"لا يتوفر للقارئ {reader} تسجيل {chapter} ضمن التسجيلات المتاحة. اختر قارئًا آخر لهذه السورة.";
+    }
     private static string ChapterFolder(string reciter) => Path.Combine(FileSystem.AppDataDirectory, "audio", reciter, "chapters-v2");
     private static string ChapterAudioPath(string reciter, int surah) => Path.Combine(ChapterFolder(reciter), $"{surah}.mp3");
     public bool IsChapterDownloaded(string reciter, int surah)

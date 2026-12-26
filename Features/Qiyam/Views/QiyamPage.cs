@@ -1,4 +1,4 @@
-using AlMithaq.Core.Abstractions;
+﻿using AlMithaq.Core.Abstractions;
 using AlMithaq.Core.Logic;
 using AlMithaq.Features.Azkar.Services;
 using AlMithaq.Features.PrayerTimes.Services;
@@ -29,9 +29,18 @@ public sealed class QiyamPage : ContentPage
     private IDispatcherTimer? _timer;
     private bool _sync, _active, _recordingAllowed;
     private readonly GraphicsView _art = new() { Drawable = new NightArt(), WidthRequest = 72, HeightRequest = 80 };
-    private DateTime Evening => _date.SelectedIndex >= 0 && _date.SelectedIndex < _evenings.Length ? _evenings[_date.SelectedIndex] : DateTime.Today;
-    private bool CanRecord => _window is { } night ? DateTimeOffset.Now >= night.Isha : Evening < DateTime.Today;
-    private static string Clock(DateTimeOffset time) => time.ToLocalTime().ToString("hh:mm tt", CultureInfo.GetCultureInfo("ar-EG"));
+    private DateTime LocalToday => _locations.Saved() is { } saved && LocationTimeZones.TryZone(saved.Location) is not null
+        ? PrayerService.Now(saved.Location).Date : DateTime.Today;
+    private DateTime Evening => _date.SelectedIndex >= 0 && _date.SelectedIndex < _evenings.Length ? _evenings[_date.SelectedIndex] : LocalToday;
+    private bool CanRecord => _window is { } night ? DateTimeOffset.Now >= night.Isha : Evening < LocalToday;
+    private string Clock(DateTimeOffset time)
+    {
+        var saved=_locations.Saved();
+        var local=saved is not null && LocationTimeZones.TryZone(saved.Location) is { } zone ? zone.Convert(time) : time;
+        return local.ToString("hh:mm tt", CultureInfo.GetCultureInfo("ar-EG"));
+    }
+    private long _sourceRevision=-1;
+    private string _rulesVersion="";
     public QiyamPage(LocationService locations, IPrayerService prayers, IAppNavigator navigator, AzkarRepository azkar)
     {
         _locations = locations; _prayers = prayers; _navigator = navigator; _azkar = azkar; Ui.Page(this, "قيام الليل");
@@ -49,7 +58,7 @@ public sealed class QiyamPage : ContentPage
         var location = Ui.AsyncButton("تحديث الموقع والمواقيت", async () =>
         {
             _status.Text = "جارٍ تحديد الموقع…";
-            try { await _locations.AcquireAsync(_cancel?.Token ?? default); RefreshWindow(); }
+            try { await _locations.AcquireAsync(_cancel?.Token ?? default, (country,zones)=>AlMithaq.Shared.Controls.LocationZonePrompt.ChooseAsync(this,country,zones)); RefreshWindow(); }
             catch (OperationCanceledException) { }
             catch (Exception ex) { _status.Text = ex.Message; }
         }, true); location.FontSize = 13;
@@ -115,13 +124,7 @@ public sealed class QiyamPage : ContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing(); _active = true; _cancel = new(); AppAppearance.Changed += RefreshArt;
-        if (_locations.Saved() is { } saved)
-        {
-            try { await PrayerService.PrepareAsync(saved.Location, DateTime.Today.AddDays(-1), 3, _cancel.Token); }
-            catch (OperationCanceledException) { return; }
-            if (!_active) return;
-        }
-        _sync = true; _evenings = Enumerable.Range(0,31).Select(n=>DateTime.Today.AddDays(-n)).ToArray(); _date.ItemsSource = _evenings.Select((d,i)=>i==0 ? "ليلة اليوم" : i==1 ? "ليلة أمس" : d.ToString("dddd، d MMMM",CultureInfo.GetCultureInfo("ar-EG"))).ToArray(); _date.SelectedIndex = Math.Max(0,Array.IndexOf(_evenings,QiyamService.CurrentEvening(_locations.Saved()?.Location).Date)); _reminder.IsToggled = QiyamSettings.Enabled; _lead.SelectedIndex = QiyamSettings.LeadIndex; _sync = false;
+        _sync = true; _evenings = Enumerable.Range(0,31).Select(n=>LocalToday.AddDays(-n)).ToArray(); _date.ItemsSource = _evenings.Select((d,i)=>i==0 ? "ليلة اليوم" : i==1 ? "ليلة أمس" : d.ToString("dddd، d MMMM",CultureInfo.GetCultureInfo("ar-EG"))).ToArray(); _date.SelectedIndex = Math.Max(0,Array.IndexOf(_evenings,QiyamService.CurrentEvening(_locations.Saved()?.Location).Date)); _reminder.IsToggled = QiyamSettings.Enabled; _lead.SelectedIndex = QiyamSettings.LeadIndex; _sync = false;
         RefreshWindow(); _timer = Dispatcher.CreateTimer(); _timer.Interval = TimeSpan.FromSeconds(1); _timer.Tick += Tick; _timer.Start();
         try
         {
@@ -136,9 +139,15 @@ public sealed class QiyamPage : ContentPage
         if (_timer is not null) { _timer.Stop(); _timer.Tick -= Tick; _timer = null; } base.OnDisappearing();
     }
     protected override bool OnBackButtonPressed() => PopupSheet.Dismiss(this) || base.OnBackButtonPressed();
-    private async void RefreshWindow()
+    private void RefreshWindow()
+    {
+        PrayerRefreshCoordinator.RequestDate(Evening);
+        RenderWindow();
+    }
+    private void RenderWindow()
     {
         _window = null;
+        _sourceRevision=EgyptOfficialTimetable.Revision; _rulesVersion=PrayerZoneRules.VersionId;
         try
         {
             var location = _locations.Saved();
@@ -146,10 +155,11 @@ public sealed class QiyamPage : ContentPage
             else
             {
                 var evening = Evening;
-                await PrayerService.PrepareAsync(location.Location, evening, 2, _cancel?.Token ?? default);
                 if (!_active || evening != Evening) return;
                 _window = QiyamService.Calculate(location.Location, evening, _prayers);
-                _status.Text = PrayerService.SourceDescription(location.Location) + " · " + location.Description;
+                var firstSource=PrayerService.SourceDescription(location.Location,evening);
+                var nextSource=PrayerService.SourceDescription(location.Location,evening.AddDays(1));
+                _status.Text = (firstSource==nextSource ? firstSource : "توقيتات الهيئة للأيام المتاحة، وحساب بالإحداثيات للأيام الناقصة") + " · " + PrayerSettings.PrayerLocationDescription(location.Location, location.Description);
             }
         }
         catch (Exception ex) { _status.Text = ex.Message; }
@@ -159,6 +169,8 @@ public sealed class QiyamPage : ContentPage
     private void RefreshArt() => _art.Invalidate();
     private void Tick(object? sender, EventArgs e)
     {
+        if(_active && (_sourceRevision!=EgyptOfficialTimetable.Revision || _rulesVersion!=PrayerZoneRules.VersionId))
+        { RenderWindow(); return; }
         if (_recordingAllowed != CanRecord) RenderLog();
         if (_window is not { } window) { _countdown.Text = "حدد موقعك لعرض وقت الليلة"; return; }
         var now = DateTimeOffset.Now;

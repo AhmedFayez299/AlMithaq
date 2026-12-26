@@ -1,4 +1,4 @@
-namespace AlMithaq.Features.PrayerTimes.Services;
+﻿namespace AlMithaq.Features.PrayerTimes.Services;
 
 public static class AdhanSettings
 {
@@ -17,28 +17,19 @@ public static class AdhanSettings
 
 public static class AdhanCoordinator
 {
-    private static readonly SemaphoreSlim PreparationGate = new(1,1);
-    private static long _refreshVersion;
     public static void Refresh()
     {
-        var version = Interlocked.Increment(ref _refreshVersion);
-        var location = new LocationService().Saved();
-        if (location is null || PrayerSettings.OfficialCity(location.Location) is null) { RefreshLocal(); return; }
-        // Restore verified cached alarms immediately on boot/offline; a network refresh must never delay them.
         RefreshLocal();
-        _ = PrepareAndRefreshAsync(version, location.Location);
+        PrayerRefreshCoordinator.Request();
     }
-    private static async Task PrepareAndRefreshAsync(long version, Location location)
+    public static void RefreshCached() => RefreshLocal();
+    public static Task RefreshCachedAsync()
     {
-        await PreparationGate.WaitAsync();
-        try
-        {
-            if (version != Interlocked.Read(ref _refreshVersion)) return;
-            await PrayerService.PrepareAsync(location, DateTime.Today.AddDays(-1), 9);
-            if (version == Interlocked.Read(ref _refreshVersion)) RefreshLocal();
-        }
-        catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); Preferences.Set("adhan.error", "تعذر تجهيز جدول المدينة الرسمي؛ حدّثه من الإعدادات."); }
-        finally { PreparationGate.Release(); }
+#if IOS
+        return Platforms.iOS.LocalReminders.RefreshAsync();
+#else
+        RefreshLocal(); return Task.CompletedTask;
+#endif
     }
     private static void RefreshLocal()
     {

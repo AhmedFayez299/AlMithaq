@@ -1,9 +1,9 @@
-namespace AlMithaq.Core.Logic;
+﻿namespace AlMithaq.Core.Logic;
 
 public sealed record AdhanAlarm(int Slot, string Name, long At);
 public static class AdhanPlan
 {
-    public static IReadOnlyList<AdhanAlarm> Build(DateTime now, TimeZoneInfo zone, Func<DateTime, IReadOnlyList<PrayerMoment>> calculate, IReadOnlySet<string> enabled)
+    public static IReadOnlyList<AdhanAlarm> Build(DateTime now, PrayerZone zone, Func<DateTime, IReadOnlyList<PrayerMoment>> calculate, IReadOnlySet<string> enabled)
     {
         var nowMs = new DateTimeOffset(now, zone.GetUtcOffset(now)).ToUnixTimeMilliseconds();
         var result = new List<AdhanAlarm>();

@@ -4,25 +4,48 @@ using Android.OS;
 
 namespace AlMithaq
 {
-    [Activity(Theme = "@style/AlMithaq.StartTheme", MainLauncher = true, ResizeableActivity = false, WindowSoftInputMode = Android.Views.SoftInput.AdjustResize, ScreenOrientation = ScreenOrientation.Portrait, LaunchMode = LaunchMode.SingleTask, ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
+    [Activity(Theme = "@style/AlMithaq.StartTheme", Name = "crc64fc1736586a80b2c8.MainActivity", MainLauncher = false, Exported = true, ResizeableActivity = false, WindowSoftInputMode = Android.Views.SoftInput.AdjustResize, ScreenOrientation = ScreenOrientation.Portrait, LaunchMode = LaunchMode.SingleTask, ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
     public partial class MainActivity : MauiAppCompatActivity
     {
         protected override void OnCreate(Bundle? savedInstanceState)
         {
             base.OnCreate(savedInstanceState);
+            Platforms.Android.PrayerRefreshJob.Schedule();
             if (Window is { } edgeWindow)
                 AndroidX.Core.View.WindowCompat.SetDecorFitsSystemWindows(edgeWindow, false);
             if (OperatingSystem.IsAndroidVersionAtLeast(28) && Window?.Attributes is { } attributes)
             {
-                attributes.LayoutInDisplayCutoutMode = Android.Views.LayoutInDisplayCutoutMode.ShortEdges;
+                // Android 15+ edge-to-edge windows use Always; retain legacy behavior below API 35.
+                attributes.LayoutInDisplayCutoutMode = OperatingSystem.IsAndroidVersionAtLeast(35)
+                    ? Android.Views.LayoutInDisplayCutoutMode.Always
+                    : Android.Views.LayoutInDisplayCutoutMode.ShortEdges;
                 Window.Attributes = attributes;
             }
             Window?.SetBackgroundDrawableResource(Resource.Drawable.almithaq_start_logo);
             Platforms.Android.AnimatedLaunchCover.Install(this);
+            Shared.Controls.AppAppearance.Changed += UpdateSystemBarAppearance;
+            UpdateSystemBarAppearance();
+        }
+        private void UpdateSystemBarAppearance()
+        {
+            // Edge-to-edge bars are transparent on API 35+. Match icon contrast to the app paper.
+            // Keep pre-35 Material compatibility behavior unchanged.
+            if (!OperatingSystem.IsAndroidVersionAtLeast(35) || Window?.DecorView is not { } decor) return;
+            var controller = AndroidX.Core.View.WindowCompat.GetInsetsController(Window, decor);
+            if (controller is null) return;
+            var lightPaper = !Shared.Controls.AppAppearance.IsDark;
+            controller.AppearanceLightStatusBars = lightPaper;
+            controller.AppearanceLightNavigationBars = lightPaper;
+        }
+        protected override void OnDestroy()
+        {
+            Shared.Controls.AppAppearance.Changed -= UpdateSystemBarAppearance;
+            base.OnDestroy();
         }
         public override void OnWindowFocusChanged(bool hasFocus)
         {
             base.OnWindowFocusChanged(hasFocus);
+            if (hasFocus) UpdateSystemBarAppearance();
             if (hasFocus && Platforms.Android.ReaderPresentation.IsImmersive)
                 Platforms.Android.ReaderPresentation.SetImmersive(true);
         }
@@ -49,6 +72,7 @@ namespace AlMithaq
 protected override void OnResume()
         {
             base.OnResume();
+            UpdateSystemBarAppearance();
             CheckPlayUpdate();
             if (Intent?.GetBooleanExtra("open_wird", false) == true)
             {

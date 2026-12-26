@@ -1,4 +1,4 @@
-using AlMithaq.Core.Logic;
+﻿using AlMithaq.Core.Logic;
 using AlMithaq.Features.PrayerTimes.Services;
 using AlMithaq.Features.Quran.Services;
 namespace AlMithaq.Features.Qiyam.Services;
@@ -33,7 +33,7 @@ public static class QiyamService
     public static DateTime CurrentEvening(Location? location)
     {
         var date = DateTime.Today;
-        if (location is null) return date;
+        if (location is null || LocationTimeZones.TryZone(location) is null) return date;
         date = PrayerService.Now(location).Date;
         try { return DateTimeOffset.Now < Calculate(location, date.AddDays(-1)).Fajr ? date.AddDays(-1) : date; }
         catch { return date; }

@@ -1,8 +1,11 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><NuGetAudit>false</NuGetAudit></PropertyGroup>
 <ItemGroup>
-<PackageReference Include="GeoTimeZone" Version="7.0.0" /><PackageReference Include="Adhan" Version="0.9.0" />
-<Compile Include="../../Core/Logic/OfficialPrayerTimetable.cs;../../Core/Logic/OfficialTimetableClient.cs;../../Core/Logic/EgyptPrayerCities.cs;../../Core/Logic/ArabicSearch.cs;../../Core/Logic/AdhanPlan.cs;../../Core/Logic/HijriDateText.cs;../../Core/Logic/PrayerCalculator.cs;../../Core/Logic/PrayerCalculationMethods.cs" Link="Logic/%(Filename)%(Extension)" />
-<Compile Include="../../Features/PrayerTimes/Services/PrayerSettings.cs;../../Features/PrayerTimes/Services/EgyptOfficialTimetable.cs" Link="Services/%(Filename)%(Extension)" />
+<PackageReference Include="Adhan" Version="0.9.0" />
+    <PackageReference Include="NodaTime" Version="3.3.3" />
+<Compile Include="../../Core/Logic/QiyamWindow.cs;../../Core/Logic/PrayerZone.cs;../../Core/Logic/LocationTimeZone.cs;../../Core/Logic/OfficialPrayerRefresh.cs;../../Core/Logic/OfficialPrayerTimetable.cs;../../Core/Logic/OfficialTimetableClient.cs;../../Core/Logic/EgyptPrayerCities.cs;../../Core/Logic/ArabicSearch.cs;../../Core/Logic/AdhanPlan.cs;../../Core/Logic/HijriDateText.cs;../../Core/Logic/PrayerCalculator.cs;../../Core/Logic/PrayerCalculationMethods.cs" Link="Logic/%(Filename)%(Extension)" />
+<Compile Include="../../Features/PrayerTimes/Services/LocationFailure.cs;../../Features/PrayerTimes/Services/PrayerFailure.cs;../../Features/PrayerTimes/Services/LocationTimeZones.cs;../../Features/PrayerTimes/Services/PrayerSettings.cs;../../Features/PrayerTimes/Services/EgyptOfficialTimetable.cs" Link="Services/%(Filename)%(Extension)" />
 <None Update="Fixtures/*.html" CopyToOutputDirectory="PreserveNewest" />
-</ItemGroup></Project>
+<EmbeddedResource Include="../../Resources/Raw/iana-country-zones.json" LogicalName="AlMithaq.CountryZones" />
+</ItemGroup><ItemGroup><EmbeddedResource Include="../../Resources/Raw/prayer-timezones.nzd" LogicalName="AlMithaq.TimeZoneRules" /></ItemGroup>
+</Project>

@@ -1,4 +1,4 @@
-using AlMithaq.Core.Abstractions;
+﻿using AlMithaq.Core.Abstractions;
 using AlMithaq.Core.Logic;
 using AlMithaq.Features.PrayerTimes.Services;
 using AlMithaq.Shared.Controls;
@@ -54,7 +54,7 @@ public partial class QiblaPage : ContentPage
     private async Task StartAsync()
     {
         var ct = _cancel?.Token ?? default; _status.Text = "جارٍ تحديد الموقع…";
-        try { var location = await _locations.AcquireAsync(ct); if (ct.IsCancellationRequested) return; SetLocation(location); StartSensor(); }
+        try { var location = await _locations.AcquireDirectionAsync(ct); if (ct.IsCancellationRequested) return; SetLocation(location); StartSensor(); }
         catch (OperationCanceledException) { }
         catch (Exception ex) { _status.Text = ex.Message; }
     }

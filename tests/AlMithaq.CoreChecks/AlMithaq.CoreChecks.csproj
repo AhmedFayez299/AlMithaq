@@ -5,6 +5,7 @@
     <None Include="..\..\Resources\Raw\mushaf\groups\001.bin.br;..\..\Resources\Raw\mushaf\groups\601.bin.br" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\Resources\Raw\mushaf\pages\001.svg.br;..\..\Resources\Raw\mushaf\pages\003.svg.br;..\..\Resources\Raw\mushaf\pages\604.svg.br" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Adhan" Version="0.9.0" />
+    <PackageReference Include="NodaTime" Version="3.3.3" />
     <Compile Include="..\..\Core\Logic\*.cs" Link="Logic\%(Filename)%(Extension)" />
     <Compile Include="..\..\Core\Models\QuranDocument.cs" Link="Models\QuranDocument.cs" />
     <Compile Include="..\..\Core\Abstractions\IQuranRepository.cs" Link="Abstractions\IQuranRepository.cs" />
@@ -14,4 +15,5 @@
     <None Include="..\..\Resources\Raw\quran-uthmani-source.txt" Link="quran-source.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\Resources\Raw\quran-simple-source.txt" Link="quran-simple.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+<ItemGroup><EmbeddedResource Include="../../Resources/Raw/prayer-timezones.nzd" LogicalName="AlMithaq.TimeZoneRules" /></ItemGroup>
 </Project>
